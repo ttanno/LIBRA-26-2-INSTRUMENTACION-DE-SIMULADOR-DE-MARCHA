@@ -203,12 +203,16 @@ def analizar(a):
         elif "=" in l:
             k, v = l.rstrip("\n").split("=", 1)
             cfg[k] = v
-    errores = [l.split("\t", 1)[1].strip() for l in open(base + "_raw.log", encoding="utf-8")
+    errores = [l.split("\t", 1)[1].strip() for l in open(base + "_raw.log", encoding="utf-8", errors="replace")
                if "\t# E" in l]
     S = {1: [], 2: []}
-    with open(base + ".csv", encoding="utf-8") as f:
+    corruptas = []   # líneas con bytes basura del puerto serie: se excluyen y se informan
+    with open(base + ".csv", encoding="utf-8", errors="replace") as f:
         for x in csv.DictReader(f):
-            S[int(x["sensor"])].append((float(x["t_us"]) / 1e6, float(x["dist_mm"]), int(x["status"])))
+            try:
+                S[int(x["sensor"])].append((float(x["t_us"]) / 1e6, float(x["dist_mm"]), int(x["status"])))
+            except (TypeError, ValueError, KeyError):
+                corruptas.append(x.get("t_s", "?"))
     T0 = min(np.array(v)[:, 0].min() for v in S.values() if v)   # reloj del ESP32, desde la 1.ª lectura
 
     L = [f"# T-ToF5 – Estabilidad en el tiempo de los dos VL53L1X ({nombre.replace('tof5_', '')})\n",
@@ -308,6 +312,8 @@ def analizar(a):
         r = R[i]
         L.append(f"- ToF{i}: {r['n']} lecturas ({r['f_hz']:.2f} Hz), status≠0 {100 * (1 - r['nval'] / r['n']):.2f} %")
     L.append(f"- Errores del ESP32 (`# E`): {len(errores)}" + (": " + "; ".join(errores[:5]) if errores else ""))
+    L.append(f"- Líneas corruptas en el puerto serie (excluidas del análisis): {len(corruptas)}"
+             + (f", en t_pc = {', '.join(corruptas)} s" if corruptas else ""))
     L.append(f"- Autocorrelación lag-1 de los residuos de bloques {BLOQUES_S[0]:.0f} s: ToF1 "
              f"{R[1]['der'][BLOQUES_S[0]]['r1']:+.2f}, ToF2 {R[2]['der'][BLOQUES_S[0]]['r1']:+.2f} "
              f"(con 10 bloques, |r| < ~0.6 no es significativo; si es negativa, el IC de la deriva es conservador, "
