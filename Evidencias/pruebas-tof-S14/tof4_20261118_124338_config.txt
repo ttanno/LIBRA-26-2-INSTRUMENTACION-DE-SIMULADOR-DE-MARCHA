@@ -1,0 +1,13 @@
+semilla=435171
+orden=1 1 b b 2 2 1 b 2
+borde_tabla_panel_mm=213.5
+saliente_soporte_mm=28.6
+saliente_placa_chip_mm=3.4
+ref_chip_panel_mm=181.5
+ref_incertidumbre_mm=1.0
+temperatura_C=
+nota=intento 4: verificacion contra la referencia corregida 181.5 +- 1 mm; corrida por Claude, confirmaciones automaticas; temperatura no anotada
+duracion_s=22.0
+descarte_s=2.0
+# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo# CONFIG baud=115200 tof_periodo_ms=100 tof_budget_us=50000 i2c_wire_hz=100000 modo_distancia=Long
+# FORMATO t_us,modo,dist1_mm,status1,dist2_mm,status2

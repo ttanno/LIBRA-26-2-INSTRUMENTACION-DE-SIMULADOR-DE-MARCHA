@@ -41,8 +41,12 @@ UMBRAL_DMEDIA_MIN_MM = 2.0     # |Δmedia| < máx(este valor, K_S_ENTRE · s ent
 K_S_ENTRE = 2.0
 UMBRAL_RAZON_STD = 1.5         # std(ambos) / std(solo) < este valor
 NIVEL_IC = 0.95
-REF_MM = 214.0                 # borde de la tabla al panel (regla)
-CARA_SOPORTE_MM = 185.0        # cara del soporte al panel (aprox.)
+BORDE_PANEL_MM = 213.5         # borde de la tabla → panel (regla)
+SALIENTE_SOPORTE_MM = 28.6     # soporte rosado más allá del borde de la tabla
+SALIENTE_CHIP_MM = 3.4         # placa del ToF más allá de la punta del soporte, incluido el chip
+REF_MM = BORDE_PANEL_MM - SALIENTE_SOPORTE_MM - SALIENTE_CHIP_MM   # 181.5: cara del chip → panel
+REF_INC_MM = 1.0               # 3 lecturas de regla ±0.5 mm + punto de medida interno del sensor
+P23_SESGO_MM = {1: -20.1, 2: -13.8}   # verificación preliminar de distancia (Registro, P-23)
 
 
 # =============================================================================
@@ -131,8 +135,10 @@ def registrar(a):
             w.writerow(["toma", "condicion", "nombre", "inicio", "lineas", "archivo"])
             w.writerows(tomas)
         with open(base + "_config.txt", "w", encoding="utf-8") as f:
-            f.write(f"semilla={semilla}\norden={' '.join(orden)}\nref_borde_tabla_panel_mm={REF_MM}\n"
-                    f"cara_soporte_panel_mm={CARA_SOPORTE_MM}\ntemperatura_C={a.temp if a.temp is not None else ''}\n"
+            f.write(f"semilla={semilla}\norden={' '.join(orden)}\n"
+                    f"borde_tabla_panel_mm={BORDE_PANEL_MM}\nsaliente_soporte_mm={SALIENTE_SOPORTE_MM}\n"
+                    f"saliente_placa_chip_mm={SALIENTE_CHIP_MM}\nref_chip_panel_mm={REF_MM:.1f}\n"
+                    f"ref_incertidumbre_mm={REF_INC_MM}\ntemperatura_C={a.temp if a.temp is not None else ''}\n"
                     f"nota={a.nota}\nduracion_s={DURACION_S}\ndescarte_s={DESCARTE_S}\n")
             for l in dict.fromkeys(x for x in cabecera if x.startswith(("# CONFIG", "# FORMATO", "# ==="))):
                 f.write(l + "\n")
@@ -214,8 +220,9 @@ def analizar(a):
     for l in cfg.get("_cab", []):
         L.append(f"- `{l.lstrip('# ').strip()}`")
     L.append(f"- Semilla {cfg.get('semilla', '?')}; orden: {cfg.get('orden', '?')}")
-    L.append(f"- Referencia: borde de la tabla al panel {cfg.get('ref_borde_tabla_panel_mm', REF_MM)} mm (regla); "
-             f"cara del soporte al panel ≈ {cfg.get('cara_soporte_panel_mm', CARA_SOPORTE_MM)} mm; "
+    L.append(f"- Referencia: cara del chip VL53L1X → panel **{REF_MM:.1f} ± {REF_INC_MM:g} mm** "
+             f"({BORDE_PANEL_MM} − {SALIENTE_SOPORTE_MM} − {SALIENTE_CHIP_MM}, regla); vale para ToF1 y ToF2 "
+             f"(caras de los chips en el mismo plano, verificado con escuadra); "
              f"temperatura {(cfg.get('temperatura_C') + ' °C') if cfg.get('temperatura_C') else 'no anotada'}")
     if cfg.get("nota"):
         L.append(f"- Nota: {cfg['nota']}")
@@ -280,6 +287,31 @@ def analizar(a):
             continue
         for c, ms, sd, mal in ((str(i), r["ms"], r["sd_solo"], r["mal_solo"]), ("b", r["mb"], r["sd_amb"], r["mal_amb"])):
             L.append(f"| ToF{i} | {NOMBRE_COND[c]} | {np.mean(ms):.2f} | {np.std(ms, ddof=1):.2f} | {sd:.2f} | {mal:.2f} |")
+    L.append("")
+
+    # ---- sesgo absoluto (informativo, no entra en el veredicto) ------------------
+    from scipy import stats
+    L.append("## Sesgo absoluto (informativo)\n")
+    L.append(f"**No entra en el veredicto de T-ToF4**, que es solo la comparación «solo» vs «ambos». Es un insumo "
+             f"para T-ToF1. Sesgo = media de las medias por toma − {REF_MM:.1f} mm; IC {NIVEL_IC * 100:.0f} % con t de "
+             f"Student sobre las medias por toma (gl = n − 1). La referencia tiene además ±{REF_INC_MM:g} mm propios, "
+             f"que no están en el IC. Comparación con P-23 (un punto, montaje y referencia distintos): "
+             f"ToF1 {P23_SESGO_MM[1]:+.1f} mm, ToF2 {P23_SESGO_MM[2]:+.1f} mm.\n")
+    L.append(f"| Sensor | Condición | n tomas | Media (mm) | Sesgo (mm) | IC {NIVEL_IC * 100:.0f} % (mm) | "
+             f"Sesgo dentro de ±{REF_INC_MM:g} mm de la referencia | P-23 (mm) |")
+    L.append("|---|---|---|---|---|---|---|---|")
+    for i in (1, 2):
+        r = res[i]
+        if r is None:
+            continue
+        for c, ms in ((str(i), r["ms"]), ("b", r["mb"])):
+            ms = np.asarray(ms, float)
+            n = len(ms)
+            sesgo = ms.mean() - REF_MM
+            hw = stats.t.ppf(0.5 + NIVEL_IC / 2, n - 1) * ms.std(ddof=1) / np.sqrt(n) if n > 1 else float("nan")
+            dentro = "sí" if abs(sesgo) <= REF_INC_MM else "no"
+            L.append(f"| ToF{i} | {NOMBRE_COND[c]} | {n} | {ms.mean():.2f} | {sesgo:+.2f} | "
+                     f"[{sesgo - hw:+.2f}, {sesgo + hw:+.2f}] | {dentro} | {P23_SESGO_MM[i]:+.1f} |")
     L.append("")
 
     L.append("## Resultados por toma\n")
