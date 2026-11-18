@@ -1,0 +1,13 @@
+inicio=2026-11-18T13:03:40
+duracion_s=720.0
+calentamiento_s=120.0
+arranque_frio_min=
+ref_chip_panel_mm=181.5
+ref_incertidumbre_mm=1.0
+temperatura_C=
+nota=arranque en caliente: galleta conectada y midiendo desde T-ToF4 (12:47), solo reinicio del ESP32 por RTS; el usuario salio a comer (nadie delante del panel); reapriete de la sujecion del ToF2 por confirmar; lanzado por Claude (tof5.py 5e52249)
+# === T-ToF4 Interferencia entre los dos VL53L1X ===
+# CONFIG baud=115200 tof_periodo_ms=100 tof_budget_us=50000 i2c_wire_hz=100000 modo_distancia=Long
+# FORMATO t_us,modo,dist1_mm,status1,dist2_mm,status2
+# MODO b
+# INIT ToF1=OK ToF2=OK

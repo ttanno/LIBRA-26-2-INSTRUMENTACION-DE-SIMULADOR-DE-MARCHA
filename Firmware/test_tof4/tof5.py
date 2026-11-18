@@ -310,12 +310,21 @@ def analizar(a):
     L.append(f"- Errores del ESP32 (`# E`): {len(errores)}" + (": " + "; ".join(errores[:5]) if errores else ""))
     L.append(f"- Autocorrelación lag-1 de los residuos de bloques {BLOQUES_S[0]:.0f} s: ToF1 "
              f"{R[1]['der'][BLOQUES_S[0]]['r1']:+.2f}, ToF2 {R[2]['der'][BLOQUES_S[0]]['r1']:+.2f} "
-             f"(cerca de 0: los bloques son casi independientes)")
+             f"(con 10 bloques, |r| < ~0.6 no es significativo; si es negativa, el IC de la deriva es conservador, "
+             f"más ancho; si fuera positiva y grande, el IC subestimaría la incertidumbre)")
     L.append("")
 
     L.append("## Comparación con P-35\n")
     for i in (1, 2):
-        L.append(f"- ToF{i} en P-35: {P35[i]}.")
+        r = R[i]
+        d0 = r["der"][BLOQUES_S[0]]
+        L.append(f"- ToF{i}: en P-35, {P35[i]}. Aquí: deriva 2–12 min {d0['m']:+.3f} mm/min "
+                 f"[{d0['lo']:+.3f}, {d0['hi']:+.3f}] ({'no significativa' if r['no_sig'] else 'significativa'}); "
+                 f"cambio en el calentamiento {r['c_fin'] - r['c_ini']:+.2f} mm; nivel 2–12 min {r['media_est']:.2f} mm.")
+    d1, d2 = R[1]["der"][BLOQUES_S[0]], R[2]["der"][BLOQUES_S[0]]
+    mas = abs(d2["m"]) > abs(d1["m"]) and not (d1["lo"] <= d2["m"] <= d1["hi"])
+    L.append(f"- ¿El ToF2 deriva más que el ToF1? {'Sí' if mas else 'No de forma apreciable'} "
+             f"(ToF2 {d2['m']:+.3f} frente a ToF1 {d1['m']:+.3f} mm/min).")
     L.append("")
 
     # ---- gráfica -----------------------------------------------------------------
