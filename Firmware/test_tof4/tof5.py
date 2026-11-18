@@ -73,6 +73,7 @@ def registrar(a):
     raw.write(f"0.000\t# PC INICIO {dt.datetime.now().isoformat(timespec='seconds')} frio_min={a.frio_min}\n")
     pend = b""
     ultimo_aviso = 0
+    ultimo_flush = time.time()
     try:
         while True:
             ahora = time.time()
@@ -104,9 +105,12 @@ def registrar(a):
                 for i, (d, st) in ((1, (p[2], p[3])), (2, (p[4], p[5]))):
                     if d != "":
                         filas.append([f"{ahora:.3f}", f"{ahora - t_modo:.3f}", p[0], i, d, st])
+            if time.time() - ultimo_flush > 1.0:      # que el log crezca en disco durante la toma
+                raw.flush()
+                ultimo_flush = time.time()
             if t_modo is not None and int(ahora - t_modo) // 60 > ultimo_aviso:
                 ultimo_aviso = int(ahora - t_modo) // 60
-                print(f"  {ultimo_aviso} min de {DURACION_S / 60:.0f}; {len(filas)} lecturas; errores {errores}")
+                print(f"  {ultimo_aviso} min de {DURACION_S / 60:.0f}; {len(filas)} lecturas; errores {errores}", flush=True)
     finally:
         s.close()
         raw.close()
@@ -356,7 +360,7 @@ def analizar(a):
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", default="COM7")
     p.add_argument("--baud", type=int, default=115200)
