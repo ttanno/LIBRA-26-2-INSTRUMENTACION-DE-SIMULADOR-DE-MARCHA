@@ -1,5 +1,5 @@
 """
-T-IMU2 -- Exactitud angular del BNO055 (roll) contra un inclinometro.
+T-IMU2 -- Exactitud angular del BNO055 (roll) contra una referencia: alturas con vernier (--L) o inclinometro.
 Plan: Reportes-Semanales/S12/Resumen-Semana12.md (tabla 2.2).
 
 Firmware: Firmware/test_wifi_ap_bno055 (C-35/C-38): linea por Serial con
@@ -16,7 +16,7 @@ Registro (no reinicia el ESP32):
 Analisis:
   py imu2.py --analizar ../../Evidencias/pruebas-imu-S14/imu2_<fecha>
 """
-import argparse, csv, datetime as dt, os, random, re, statistics as stt, subprocess, sys, time
+import argparse, csv, datetime as dt, math, os, random, re, statistics as stt, subprocess, sys, time
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
@@ -61,6 +61,26 @@ def pedir_float(msg, defecto=None):
             print("  Escribe un número (p. ej. 10.3) o q para salir.")
 
 
+def pedir_alturas(msg, L, defecto=None):
+    """Pide h1 y h2 (mm) en una linea; devuelve (h1, h2, angulo en grados) con asin((h2 - h1) / L)."""
+    while True:
+        s = input(msg).strip().replace(",", " ").split()
+        if s and s[0].lower() == "q":
+            raise KeyboardInterrupt
+        if not s and defecto is not None:
+            return defecto
+        try:
+            h1, h2 = float(s[0]), float(s[1])
+            r = (h2 - h1) / L
+            if abs(r) > 1:
+                raise ValueError
+            ang = math.degrees(math.asin(r))
+            print(f"    h2 − h1 = {h2 - h1:.2f} mm → {ang:.3f}°")
+            return h1, h2, ang
+        except (ValueError, IndexError):
+            print("  Escribe las dos alturas en mm separadas por espacio (p. ej. 22.40 48.75), o q para salir.")
+
+
 def registrar(a):
     import serial
     os.makedirs(a.carpeta, exist_ok=True)
@@ -84,7 +104,8 @@ def registrar(a):
     w = csv.writer(fcsv); w.writerow(CAMPOS)
     ftomas = open(base + "_tomas.csv", "w", newline="", encoding="utf-8")
     wt = csv.writer(ftomas)
-    wt.writerow(["toma", "ang_nom", "incl_antes", "incl_despues", "t_ini", "t_fin", "n", "rango_roll", "calib_fin", "nota"])
+    wt.writerow(["toma", "ang_nom", "incl_antes", "incl_despues", "t_ini", "t_fin", "n", "rango_roll", "calib_fin", "nota",
+                 "h1_antes", "h2_antes", "h1_despues", "h2_despues"])
     t0 = time.time()
 
     def leer_hasta(t_fin, toma=None, ang=None):
@@ -102,7 +123,7 @@ def registrar(a):
 
     with open(base + "_config.txt", "w", encoding="utf-8") as f:
         f.write(f"inicio={dt.datetime.now().isoformat(timespec='seconds')}\nsemilla={semilla}\n"
-                f"orden={','.join(map(str, orden))}\ninclinometro={a.incl}\ntemperatura_C={a.temp or ''}\n"
+                f"orden={','.join(map(str, orden))}\ninclinometro={a.incl}\nreferencia={('vernier, angulo = asin((h2 - h1) / L), L = ' + str(a.L) + ' mm') if a.L else 'inclinometro'}\ntemperatura_C={a.temp or ''}\n"
                 f"nota={a.nota}\ncommit={commit}\nfirmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)\n"
                 f"asentamiento_s={ASENTAMIENTO_S}\ngrabacion_s={GRABACION_S}\n")
 
@@ -124,7 +145,12 @@ def registrar(a):
             toma = k + 1
             print(f"=== Toma {toma}/{len(orden)}: lleva la plataforma a ~{ang}° "
                   f"(foto/video: imu2_toma{toma:02d}_{ang}deg) ===")
-            incl1 = pedir_float("  Cuando esté quieta, escribe la lectura del inclinómetro (°) y Enter [q = salir]: ")
+            hs = ["", "", "", ""]
+            if a.L:
+                h1, h2, incl1 = pedir_alturas("  Cuando esté quieta, mide con el vernier y escribe h1 h2 (mm) [q = salir]: ", a.L)
+                hs[0:2] = [h1, h2]
+            else:
+                incl1 = pedir_float("  Cuando esté quieta, escribe la lectura del inclinómetro (°) y Enter [q = salir]: ")
             s.reset_input_buffer()
             print(f"  Asentando {ASENTAMIENTO_S:.0f} s... no toques nada")
             leer_hasta(time.time() + ASENTAMIENTO_S)
@@ -142,13 +168,18 @@ def registrar(a):
                 continue
             rolls = [x[8] for x in filas]
             rango = max(rolls) - min(rolls)
-            incl2 = pedir_float(f"  Inclinómetro al terminar (Enter = {incl1:g}): ", incl1)
+            if a.L:
+                h1b, h2b, incl2 = pedir_alturas("  Al terminar, vuelve a medir h1 h2 (Enter = sin cambio): ",
+                                                a.L, (hs[0], hs[1], incl1))
+                hs[2:4] = [h1b, h2b]
+            else:
+                incl2 = pedir_float(f"  Inclinómetro al terminar (Enter = {incl1:g}): ", incl1)
             nota = ""
             if rango > MAX_RANGO_DEG or abs(incl2 - incl1) > 0.15:
-                print(f"  AVISO: rango del roll {rango:.2f}° / inclinómetro {incl1:g} → {incl2:g}.")
+                print(f"  AVISO: rango del roll {rango:.2f}° / referencia {incl1:.2f}° → {incl2:.2f}°.")
                 if input("  ¿Repetir la toma? (s/n): ").strip().lower().startswith("s"):
                     wt.writerow([toma, ang, incl1, incl2, f"{t_ini:.1f}", f"{t_fin:.1f}", len(filas),
-                                 f"{rango:.3f}", "", "DESCARTADA (repetida)"])
+                                 f"{rango:.3f}", "", "DESCARTADA (repetida)"] + hs)
                     ftomas.flush()
                     continue
                 nota = "movimiento"
@@ -157,7 +188,7 @@ def registrar(a):
             fcsv.flush()
             cal = filas[-1][3:7]
             wt.writerow([toma, ang, incl1, incl2, f"{t_ini:.1f}", f"{t_fin:.1f}", len(filas),
-                         f"{rango:.3f}", ",".join(map(str, cal)), nota])
+                         f"{rango:.3f}", ",".join(map(str, cal)), nota] + hs)
             ftomas.flush()
             print(f"  OK: roll medio {stt.mean(rolls):.2f}° ({len(filas)} lecturas), "
                   f"Calib {','.join(map(str, cal))}\n")
@@ -226,19 +257,19 @@ def analizar(base):
 
     L = [f"# T-IMU2 – Exactitud angular del BNO055 ({nombre.replace('imu2_', '')})\n",
          f"Análisis generado el {dt.datetime.now().strftime('%d/%m/%Y %H:%M')}. Roll del BNO055 "
-         f"(`Euler`, EMA, sin corregir) frente al inclinómetro; media de cada toma de {GRABACION_S:.0f} s.\n",
+         f"(`Euler`, EMA, sin corregir) frente a la referencia; media de cada toma de {GRABACION_S:.0f} s.\n",
          "## Configuración\n"]
-    for k in ("inicio", "inclinometro", "temperatura_C", "nota", "commit", "firmware", "semilla", "orden"):
+    for k in ("inicio", "referencia", "inclinometro", "temperatura_C", "nota", "commit", "firmware", "semilla", "orden"):
         L.append(f"- {k}: {cfg.get(k, '') or 'no anotado'}")
     if signo < 0:
-        L.append("- El inclinómetro marca con el sentido opuesto al roll: se usa −lectura.")
+        L.append("- La referencia marca con el sentido opuesto al roll: se usa −lectura.")
     L += ["\n## Tomas\n",
-          "| Toma | Nominal (°) | Inclinómetro (°) | Δ incl. antes→después | Roll EMA (°) | Roll crudo (°) | std crudo (°) | Pitch (°) | Roll − incl. (°) | RollCorr − incl. (°) | Calib | Nota |",
+          "| Toma | Nominal (°) | Referencia (°) | Δ ref. antes→después | Roll EMA (°) | Roll crudo (°) | std crudo (°) | Pitch (°) | Roll − ref. (°) | RollCorr − ref. (°) | Calib | Nota |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for t, i, e, ec in zip(tomas, I, errS, errC):
         L.append(f"| {t['toma']} | {t['nom']} | {i:.2f} | {t['dincl']:+.2f} | {t['roll']:.2f} | {t['roll_c']:.2f} | "
                  f"{t['std']:.3f} | {t['pitch']:.2f} | {e:+.2f} | {ec:+.2f} | {t['cal']} | {t['nota']} |")
-    L += ["\n## Recta medido = a · inclinómetro + b (OLS sobre las medias por toma, IC 95 % con t, n − 2 gl)\n",
+    L += ["\n## Recta medido = a · referencia + b (OLS sobre las medias por toma, IC 95 % con t, n − 2 gl)\n",
           "| Señal | a | b (°) | Error residual std (°) | Máx. |residuo| (°) |", "|---|---|---|---|---|",
           f"| Roll EMA | {a:.4f} ± {ea:.4f} | {b:+.3f} ± {eb:.3f} | {sres:.3f} | {np.max(np.abs(res)):.3f} |",
           f"| Roll crudo | {ac:.4f} ± {eac:.4f} | {bc:+.3f} ± {ebc:.3f} | – | {np.max(np.abs(resc)):.3f} |",
@@ -247,8 +278,8 @@ def analizar(base):
           f"b de la S9 {'dentro' if abs(S9_B - b) <= eb else 'fuera'} del IC de b.",
           f"- **Error residual** (no linealidad + repetibilidad): máx. {np.max(np.abs(res)):.2f}° → "
           f"**{'PASA' if pasa_res else 'NO PASA'}** (< {CRITERIO_RES_DEG}°).",
-          f"- Error sin corregir (roll − inclinómetro): media {errS.mean():+.2f}°, máx. |{np.max(np.abs(errS)):.2f}|°.",
-          f"- Error con la corrección de la S9 (`RollCorr` − inclinómetro): media {errC.mean():+.2f}°, "
+          f"- Error sin corregir (roll − referencia): media {errS.mean():+.2f}°, máx. |{np.max(np.abs(errS)):.2f}|°.",
+          f"- Error con la corrección de la S9 (`RollCorr` − referencia): media {errC.mean():+.2f}°, "
           f"máx. |{np.max(np.abs(errC)):.2f}|° (anticipa T-IMU3; esta misma sesión no es independiente).",
           f"- Pitch frente al ángulo: pendiente {ap:+.4f} ± {eap:.4f} °/°. "
           + ("No cambia de forma significativa: el eje de giro está alineado con el roll del sensor."
@@ -257,7 +288,7 @@ def analizar(base):
               "eje de roll del sensor, que reduce la ganancia del roll." if abs(ap) > 0.01 else
               f"Cambio significativo pero pequeño ({ap * 30:+.2f}° en 30°): desalineación despreciable.")),
           "\n## Por ángulo nominal\n",
-          "| Nominal (°) | n | Inclinómetro medio (°) | Roll − incl. medio (°) | Rango entre repeticiones (°) | RollCorr − incl. medio (°) |",
+          "| Nominal (°) | n | Referencia media (°) | Roll − ref. medio (°) | Rango entre repeticiones (°) | RollCorr − ref. medio (°) |",
           "|---|---|---|---|---|---|"]
     for ang in ANGULOS:
         idx = [j for j, t in enumerate(tomas) if t["nom"] == ang]
@@ -271,18 +302,18 @@ def analizar(base):
     ax[0].plot(xs, S9_A * xs + S9_B, ":", color="#c0392b", lw=1.5, label=f"S9: {S9_A}·x {S9_B:+}")
     ax[0].plot(xs, a * xs + b, color="#2a6fdb", lw=2, label=f"ajuste: {a:.4f}·x {b:+.3f}")
     ax[0].plot(I, R, "o", color="#2a6fdb", ms=7, mec="white")
-    ax[0].set(xlabel="Inclinómetro (°)", ylabel="Roll BNO055 (°)", title="Roll medido vs. referencia")
+    ax[0].set(xlabel="Referencia (°)", ylabel="Roll BNO055 (°)", title="Roll medido vs. referencia")
     ax[0].legend(frameon=False, fontsize=9)
     ax[1].axhspan(-CRITERIO_RES_DEG, CRITERIO_RES_DEG, color="#eee")
     ax[1].axhline(0, color="#999", lw=1)
-    ax[1].plot(I, errS, "o", color="#7f8c8d", label="roll − incl. (sin corregir)")
-    ax[1].plot(I, errC, "s", color="#1aa37a", label="RollCorr − incl. (S9)")
+    ax[1].plot(I, errS, "o", color="#7f8c8d", label="roll − ref. (sin corregir)")
+    ax[1].plot(I, errC, "s", color="#1aa37a", label="RollCorr − ref. (S9)")
     ax[1].plot(I, res, "^", color="#2a6fdb", label="residuo del ajuste")
-    ax[1].set(xlabel="Inclinómetro (°)", ylabel="Error (°)", title=f"Errores (banda ±{CRITERIO_RES_DEG}°)")
+    ax[1].set(xlabel="Referencia (°)", ylabel="Error (°)", title=f"Errores (banda ±{CRITERIO_RES_DEG}°)")
     ax[1].legend(frameon=False, fontsize=9)
     ax[2].plot(I, P, "o", color="#8e44ad")
     ax[2].plot(xs, ap * xs + bp, color="#8e44ad", lw=1)
-    ax[2].set(xlabel="Inclinómetro (°)", ylabel="Pitch (°)", title=f"Pitch (pendiente {ap:+.4f} °/°)")
+    ax[2].set(xlabel="Referencia (°)", ylabel="Pitch (°)", title=f"Pitch (pendiente {ap:+.4f} °/°)")
     for x in ax:
         x.spines[["top", "right"]].set_visible(False); x.grid(alpha=0.25)
     fig.tight_layout()
@@ -295,7 +326,9 @@ def analizar(base):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--port", default="COM7")
-    p.add_argument("--incl", default="", help="modelo, resolución y exactitud del inclinómetro")
+    p.add_argument("--incl", default="", help="instrumento de referencia (modelo, resolución)")
+    p.add_argument("--L", type=float, default=None,
+                   help="distancia entre las dos marcas (mm): referencia por alturas con vernier")
     p.add_argument("--temp", type=float, default=None)
     p.add_argument("--nota", default="")
     p.add_argument("--semilla", type=int, default=None)
