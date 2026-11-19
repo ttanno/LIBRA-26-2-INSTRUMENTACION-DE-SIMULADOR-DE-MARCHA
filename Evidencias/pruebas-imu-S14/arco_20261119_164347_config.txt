@@ -1,0 +1,6 @@
+inicio=2026-11-19T16:43:47
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 5 deg)
+imu_grabacion_s=10.0
+nota=IMU girado 180 grados como en P-38; inclinometro sobre la placa, mismo sitio en cada agujero
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
