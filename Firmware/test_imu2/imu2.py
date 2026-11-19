@@ -219,6 +219,24 @@ def ols(x, y):
     return a, b, t * cov[0, 0] ** 0.5, t * cov[1, 1] ** 0.5, res, s2 ** 0.5
 
 
+def comparar_inclinometro(tomas, I, R, signo):
+    """Si hay lecturas del inclinometro digital junto al vernier: recta del IMU contra el
+    inclinometro y diferencia vernier - inclinometro."""
+    import numpy as np
+    idx = [j for j, t in enumerate(tomas) if t.get("dig") is not None]
+    if len(idx) < 3:
+        return [], []
+    D = signo * np.array([tomas[j]["dig"] for j in idx])
+    a2, b2, ea2, eb2, res2, _ = ols(D, R[idx])
+    dif = I[idx] - D
+    ad, bd, ead, ebd, _, _ = ols(D, I[idx])
+    return [f"| Roll EMA vs. inclinómetro digital ({len(idx)} tomas) | {a2:.4f} ± {ea2:.4f} | {b2:+.3f} ± {eb2:.3f} | – | "
+            f"{np.max(np.abs(res2)):.3f} |"], [
+            f"- Referencia (vernier) − inclinómetro: media {dif.mean():+.3f}°, std {dif.std(ddof=1):.3f}°; "
+            f"recta vernier = {ad:.4f} (± {ead:.4f}) · inclinómetro {bd:+.3f} (± {ebd:.3f})°. "
+            "Si la pendiente incluye 1, las dos referencias concuerdan en escala."]
+
+
 def analizar(base):
     import numpy as np
     import matplotlib
@@ -245,7 +263,8 @@ def analizar(base):
                               dincl=float(x["incl_despues"]) - float(x["incl_antes"]),
                               roll=col("roll_ema").mean(), roll_c=col("roll_crudo").mean(),
                               std=col("roll_crudo").std(ddof=1), pitch=col("pitch_ema").mean(),
-                              corr=col("roll_corr").mean(), n=len(d), cal=x["calib_fin"], nota=x["nota"]))
+                              corr=col("roll_corr").mean(), n=len(d), cal=x["calib_fin"], nota=x["nota"],
+                              dig=float(x["incl_dig"]) if x.get("incl_dig") else None))
     I = np.array([t["incl"] for t in tomas]); R = np.array([t["roll"] for t in tomas])
     signo = 1
     if np.corrcoef(I, R)[0, 1] < 0:
@@ -257,6 +276,7 @@ def analizar(base):
     C = np.array([t["corr"] for t in tomas]); errC = C - I
     errS = R - I
     pasa_res = np.max(np.abs(res)) < CRITERIO_RES_DEG
+    fila_dig, nota_dig = comparar_inclinometro(tomas, I, R, signo)
 
     L = [f"# T-IMU2 – Exactitud angular del BNO055 ({nombre.replace('imu2_', '')})\n",
          f"Análisis generado el {dt.datetime.now().strftime('%d/%m/%Y %H:%M')}. Roll del BNO055 "
@@ -275,10 +295,11 @@ def analizar(base):
     L += ["\n## Recta medido = a · referencia + b (OLS sobre las medias por toma, IC 95 % con t, n − 2 gl)\n",
           "| Señal | a | b (°) | Error residual std (°) | Máx. |residuo| (°) |", "|---|---|---|---|---|",
           f"| Roll EMA | {a:.4f} ± {ea:.4f} | {b:+.3f} ± {eb:.3f} | {sres:.3f} | {np.max(np.abs(res)):.3f} |",
-          f"| Roll crudo | {ac:.4f} ± {eac:.4f} | {bc:+.3f} ± {ebc:.3f} | – | {np.max(np.abs(resc)):.3f} |",
+          f"| Roll crudo | {ac:.4f} ± {eac:.4f} | {bc:+.3f} ± {ebc:.3f} | – | {np.max(np.abs(resc)):.3f} |", *fila_dig,
           f"\n- Recta de la S9 (firmware): a = {S9_A}, b = {S9_B}°. "
           f"a de la S9 {'dentro' if abs(S9_A - a) <= ea else 'fuera'} del IC de a; "
           f"b de la S9 {'dentro' if abs(S9_B - b) <= eb else 'fuera'} del IC de b.",
+          *nota_dig,
           f"- **Error residual** (no linealidad + repetibilidad): máx. {np.max(np.abs(res)):.2f}° → "
           f"**{'PASA' if pasa_res else 'NO PASA'}** (< {CRITERIO_RES_DEG}°).",
           f"- Error sin corregir (roll − referencia): media {errS.mean():+.2f}°, máx. |{np.max(np.abs(errS)):.2f}|°.",
@@ -341,7 +362,8 @@ def parsear_pares(txt):
 
 
 TOMAS_CAMPOS = ["toma", "ang_nom", "incl_antes", "incl_despues", "t_ini", "t_fin", "n", "rango_roll", "calib_fin",
-                "nota", "h1_antes", "h2_antes", "h1_despues", "h2_despues", "pares_antes", "pares_despues", "std_ref_antes"]
+                "nota", "h1_antes", "h2_antes", "h1_despues", "h2_despues", "pares_antes", "pares_despues", "std_ref_antes",
+                "incl_dig", "incl_dig_lecturas", "ref_principal"]
 
 
 def leer_cfg(base):
@@ -423,11 +445,25 @@ def toma_unica(a):
         sys.exit("Ya están las 12 tomas. Analiza con --analizar.")
     toma = max([int(r["toma"]) for r in filas_t] + [0]) + 1
     ang_nom = orden[k]
-    pares = parsear_pares(a.alturas)
-    h1, h2, ang, sd, angs = resumen_pares(pares, L, aa)
-    print(f"Toma {toma} (n.º {k + 1}/12), nominal {ang_nom}°: referencia {ang:.3f}° "
-          f"({len(pares)} pares: {', '.join(f'{x:.3f}' for x in angs)}"
-          + (f"; std {sd:.3f}°" if len(pares) > 1 else "") + ")", flush=True)
+    lect = [float(x.replace(",", ".")) for x in (a.inclinometro or "").split(";") if x.strip()]
+    incl_dig = stt.mean(lect) if lect else None
+    if a.alturas:
+        pares = parsear_pares(a.alturas)
+        h1, h2, ang, sd, angs = resumen_pares(pares, L, aa)
+        ref_principal = "vernier"
+        print(f"Toma {toma} (n.º {k + 1}/12), nominal {ang_nom}°: vernier {ang:.3f}° "
+              f"({len(pares)} pares: {', '.join(f'{x:.3f}' for x in angs)}"
+              + (f"; std {sd:.3f}°" if len(pares) > 1 else "") + ")", flush=True)
+    elif lect:
+        pares, h1, h2, ang = [], float("nan"), float("nan"), incl_dig
+        sd = stt.stdev(lect) if len(lect) > 1 else float("nan")
+        ref_principal = "inclinometro"
+        print(f"Toma {toma} (n.º {k + 1}/12), nominal {ang_nom}°: solo inclinómetro", flush=True)
+    else:
+        sys.exit("Hace falta --alturas y/o --inclinometro.")
+    if lect:
+        print(f"  Inclinómetro: {incl_dig:.3f}° ({'; '.join(f'{x:g}' for x in lect)})"
+              + (f"; vernier − inclinómetro = {ang - incl_dig:+.3f}°" if a.alturas else ""), flush=True)
 
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = a.port, 115200, 0.3
@@ -463,7 +499,9 @@ def toma_unica(a):
             toma=toma, ang_nom=ang_nom, incl_antes=f"{ang:.4f}", incl_despues=f"{ang:.4f}",
             t_ini=f"{t_ref + ASENTAMIENTO_S:.1f}", t_fin=f"{time.time():.1f}", n=len(filas), rango_roll=f"{rango:.3f}",
             calib_fin=",".join(map(str, cal)), nota=nota, h1_antes=f"{h1:.3f}", h2_antes=f"{h2:.3f}",
-            pares_antes=a.alturas, std_ref_antes="" if len(pares) < 2 else f"{sd:.4f}"))
+            pares_antes=a.alturas or "", std_ref_antes="" if math.isnan(sd) else f"{sd:.4f}",
+            incl_dig="" if incl_dig is None else f"{incl_dig:.4f}", incl_dig_lecturas=a.inclinometro or "",
+            ref_principal=ref_principal))
     rm = stt.mean(rolls)
     print(f"  Grabada: {len(filas)} lecturas, roll {rm:.2f}° (rango {rango:.2f}°), Calib {','.join(map(str, cal))}"
           f"\n  roll − referencia = {rm - ang:+.2f}°, RollCorr − referencia = {stt.mean(x[13] for x in filas) - ang:+.2f}°"
@@ -475,6 +513,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--sesion", default=None, help="modo toma por toma: 'nueva' o la base imu2_<fecha>")
     p.add_argument("--alturas", default=None, help="'h1 h2; h1 h2; ...' (mm) para grabar la siguiente toma")
+    p.add_argument("--inclinometro", default=None, help="'x; y; z' lecturas del inclinómetro digital (°)")
     p.add_argument("--despues", default=None, help="'h1 h2; ...' medidas al terminar la última toma")
     p.add_argument("--descartar", type=int, default=None, help="número de toma a descartar")
     p.add_argument("--port", default="COM7")
