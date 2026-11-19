@@ -61,8 +61,10 @@ def pedir_float(msg, defecto=None):
             print("  Escribe un número (p. ej. 10.3) o q para salir.")
 
 
-def pedir_alturas(msg, L, defecto=None):
-    """Pide h1 y h2 (mm) en una linea; devuelve (h1, h2, angulo en grados) con asin((h2 - h1) / L)."""
+def pedir_alturas(msg, L, defecto=None, a=0.0):
+    """Pide h1 y h2 (mm) en una linea y devuelve (h1, h2, angulo de la placa en grados).
+    h1 en la punta de la pestana (largo a, perpendicular a la placa), h2 en la placa a L del vertice:
+    angulo = atan(a / L) + asin((h2 - h1) / sqrt(L^2 + a^2)). Con a = 0, asin((h2 - h1) / L)."""
     while True:
         s = input(msg).strip().replace(",", " ").split()
         if s and s[0].lower() == "q":
@@ -71,10 +73,11 @@ def pedir_alturas(msg, L, defecto=None):
             return defecto
         try:
             h1, h2 = float(s[0]), float(s[1])
-            r = (h2 - h1) / L
+            D = math.hypot(L, a)
+            r = (h2 - h1) / D
             if abs(r) > 1:
                 raise ValueError
-            ang = math.degrees(math.asin(r))
+            ang = math.degrees(math.atan2(a, L) + math.asin(r))
             print(f"    h2 − h1 = {h2 - h1:.2f} mm → {ang:.3f}°")
             return h1, h2, ang
         except (ValueError, IndexError):
@@ -123,7 +126,7 @@ def registrar(a):
 
     with open(base + "_config.txt", "w", encoding="utf-8") as f:
         f.write(f"inicio={dt.datetime.now().isoformat(timespec='seconds')}\nsemilla={semilla}\n"
-                f"orden={','.join(map(str, orden))}\ninclinometro={a.incl}\nreferencia={('vernier, angulo = asin((h2 - h1) / L), L = ' + str(a.L) + ' mm') if a.L else 'inclinometro'}\ntemperatura_C={a.temp or ''}\n"
+                f"orden={','.join(map(str, orden))}\ninclinometro={a.incl}\nreferencia={('vernier, angulo = atan(a / L) + asin((h2 - h1) / sqrt(L^2 + a^2)), L = ' + str(a.L) + ' mm, a = ' + str(a.a) + ' mm') if a.L else 'inclinometro'}\ntemperatura_C={a.temp or ''}\n"
                 f"nota={a.nota}\ncommit={commit}\nfirmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)\n"
                 f"asentamiento_s={ASENTAMIENTO_S}\ngrabacion_s={GRABACION_S}\n")
 
@@ -147,7 +150,7 @@ def registrar(a):
                   f"(foto/video: imu2_toma{toma:02d}_{ang}deg) ===")
             hs = ["", "", "", ""]
             if a.L:
-                h1, h2, incl1 = pedir_alturas("  Cuando esté quieta, mide con el vernier y escribe h1 h2 (mm) [q = salir]: ", a.L)
+                h1, h2, incl1 = pedir_alturas("  Cuando esté quieta, mide con el vernier y escribe h1 h2 (mm) [q = salir]: ", a.L, None, a.a)
                 hs[0:2] = [h1, h2]
             else:
                 incl1 = pedir_float("  Cuando esté quieta, escribe la lectura del inclinómetro (°) y Enter [q = salir]: ")
@@ -170,7 +173,7 @@ def registrar(a):
             rango = max(rolls) - min(rolls)
             if a.L:
                 h1b, h2b, incl2 = pedir_alturas("  Al terminar, vuelve a medir h1 h2 (Enter = sin cambio): ",
-                                                a.L, (hs[0], hs[1], incl1))
+                                                a.L, (hs[0], hs[1], incl1), a.a)
                 hs[2:4] = [h1b, h2b]
             else:
                 incl2 = pedir_float(f"  Inclinómetro al terminar (Enter = {incl1:g}): ", incl1)
@@ -328,7 +331,9 @@ if __name__ == "__main__":
     p.add_argument("--port", default="COM7")
     p.add_argument("--incl", default="", help="instrumento de referencia (modelo, resolución)")
     p.add_argument("--L", type=float, default=None,
-                   help="distancia entre las dos marcas (mm): referencia por alturas con vernier")
+                   help="vertice -> punto de h2 sobre la placa (mm): referencia por alturas con vernier")
+    p.add_argument("--a", type=float, default=0.0,
+                   help="vertice -> punto de h1 en la pestana perpendicular (mm); 0 si h1 esta sobre la placa")
     p.add_argument("--temp", type=float, default=None)
     p.add_argument("--nota", default="")
     p.add_argument("--semilla", type=int, default=None)
