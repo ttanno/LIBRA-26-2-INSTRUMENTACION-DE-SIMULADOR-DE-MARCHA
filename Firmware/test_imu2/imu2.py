@@ -326,8 +326,157 @@ def analizar(base):
     print("\n".join(L))
 
 
+def angulo_alturas(h1, h2, L, a=0.0):
+    return math.degrees(math.atan2(a, L) + math.asin((h2 - h1) / math.hypot(L, a)))
+
+
+def parsear_pares(txt):
+    """'h1 h2; h1 h2; ...' -> [(h1, h2), ...]"""
+    pares = []
+    for trozo in txt.split(";"):
+        v = trozo.replace(",", " ").split()
+        if v:
+            pares.append((float(v[0]), float(v[1])))
+    return pares
+
+
+TOMAS_CAMPOS = ["toma", "ang_nom", "incl_antes", "incl_despues", "t_ini", "t_fin", "n", "rango_roll", "calib_fin",
+                "nota", "h1_antes", "h2_antes", "h1_despues", "h2_despues", "pares_antes", "pares_despues", "std_ref_antes"]
+
+
+def leer_cfg(base):
+    cfg = {}
+    for l in open(base + "_config.txt", encoding="utf-8"):
+        if "=" in l:
+            k, v = l.rstrip("\n").split("=", 1); cfg[k] = v
+    return cfg
+
+
+def resumen_pares(pares, L, a):
+    angs = [angulo_alturas(h1, h2, L, a) for h1, h2 in pares]
+    h1 = stt.mean(p[0] for p in pares); h2 = stt.mean(p[1] for p in pares)
+    sd = stt.stdev(angs) if len(angs) > 1 else float("nan")
+    return h1, h2, stt.mean(angs), sd, angs
+
+
+def toma_unica(a):
+    """Modo por pasos: cada llamada graba una toma con las alturas dadas (--alturas).
+    La sesion (orden, L, a) vive en <base>_config.txt; --sesion nueva la crea."""
+    import serial
+    if a.sesion == "nueva":
+        if not a.L:
+            sys.exit("Para una sesión nueva hace falta --L (y --a si h1 va en la pestaña).")
+        os.makedirs(a.carpeta, exist_ok=True)
+        base = os.path.join(a.carpeta, "imu2_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
+        semilla = a.semilla if a.semilla is not None else int(dt.datetime.now().strftime("%Y%m%d"))
+        orden = [x for x in ANGULOS for _ in range(REPETICIONES)]
+        random.Random(semilla).shuffle(orden)
+        try:
+            commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                                    cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip()
+        except Exception:
+            commit = "?"
+        with open(base + "_config.txt", "w", encoding="utf-8") as f:
+            f.write(f"inicio={dt.datetime.now().isoformat(timespec='seconds')}\nsemilla={semilla}\n"
+                    f"orden={','.join(map(str, orden))}\ninclinometro={a.incl}\n"
+                    f"referencia=vernier, angulo = atan(a / L) + asin((h2 - h1) / sqrt(L^2 + a^2)), "
+                    f"L = {a.L} mm, a = {a.a} mm\nL_mm={a.L}\na_mm={a.a}\ntemperatura_C={a.temp or ''}\n"
+                    f"nota={a.nota}\ncommit={commit}\nfirmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)\n"
+                    f"asentamiento_s={ASENTAMIENTO_S}\ngrabacion_s={GRABACION_S}\nmodo=toma por toma\n")
+        with open(base + ".csv", "w", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerow(CAMPOS)
+        with open(base + "_tomas.csv", "w", newline="", encoding="utf-8") as f:
+            csv.writer(f).writerow(TOMAS_CAMPOS)
+        print(f"Sesión creada: {base}\nOrden (semilla {semilla}): {orden}\nToma 1: {orden[0]}°")
+        return
+    base = a.sesion
+    cfg = leer_cfg(base)
+    L, aa = float(cfg["L_mm"]), float(cfg["a_mm"])
+    orden = [int(x) for x in cfg["orden"].split(",")]
+    with open(base + "_tomas.csv", encoding="utf-8") as f:
+        filas_t = list(csv.DictReader(f))
+    validas = [r for r in filas_t if not r["nota"].startswith("DESCARTADA")]
+
+    if a.despues:                      # alturas al terminar, para la ultima toma valida
+        r = validas[-1]
+        pares = parsear_pares(a.despues)
+        h1, h2, ang, sd, angs = resumen_pares(pares, L, aa)
+        r.update(h1_despues=f"{h1:.3f}", h2_despues=f"{h2:.3f}", incl_despues=f"{ang:.4f}",
+                 pares_despues=a.despues)
+        d = ang - float(r["incl_antes"])
+        with open(base + "_tomas.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, TOMAS_CAMPOS); w.writeheader(); w.writerows(filas_t)
+        print(f"Toma {r['toma']}: después {ang:.3f}° (antes {float(r['incl_antes']):.3f}°, Δ {d:+.3f}°)"
+              + ("  AVISO: cambió más de 0.15°" if abs(d) > 0.15 else ""))
+        return
+    if a.descartar:
+        for r in filas_t:
+            if r["toma"] == str(a.descartar) and not r["nota"].startswith("DESCARTADA"):
+                r["nota"] = "DESCARTADA " + (a.nota or "")
+        with open(base + "_tomas.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, TOMAS_CAMPOS); w.writeheader(); w.writerows(filas_t)
+        print(f"Toma {a.descartar} descartada; se repite ese ángulo.")
+        return
+
+    k = len(validas)
+    if k >= len(orden):
+        sys.exit("Ya están las 12 tomas. Analiza con --analizar.")
+    toma = max([int(r["toma"]) for r in filas_t] + [0]) + 1
+    ang_nom = orden[k]
+    pares = parsear_pares(a.alturas)
+    h1, h2, ang, sd, angs = resumen_pares(pares, L, aa)
+    print(f"Toma {toma} (n.º {k + 1}/12), nominal {ang_nom}°: referencia {ang:.3f}° "
+          f"({len(pares)} pares: {', '.join(f'{x:.3f}' for x in angs)}"
+          + (f"; std {sd:.3f}°" if len(pares) > 1 else "") + ")", flush=True)
+
+    s = serial.Serial()
+    s.port, s.baudrate, s.timeout = a.port, 115200, 0.3
+    s.dtr = s.rts = False
+    s.open()
+    raw = open(base + "_raw.log", "a", encoding="utf-8")
+    t_ref = time.time()
+    filas = []
+    try:
+        s.reset_input_buffer()
+        fin_asent = time.time() + ASENTAMIENTO_S
+        fin = fin_asent + GRABACION_S
+        while time.time() < fin:
+            l = s.readline().decode(errors="replace").strip()
+            if not l:
+                continue
+            raw.write(f"{time.time():.3f}\ttoma{toma}\t{l}\n")
+            v = parsear(l)
+            if v is not None and time.time() >= fin_asent:
+                filas.append([round(time.time(), 3), toma, ang_nom] + v)
+    finally:
+        raw.close(); s.close()
+    if not filas:
+        sys.exit("Sin datos del IMU: ¿firmware test_wifi_ap_bno055 cargado y visor cerrado?")
+    rolls = [x[8] for x in filas]
+    rango = max(rolls) - min(rolls)
+    cal = filas[-1][3:7]
+    with open(base + ".csv", "a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows(filas)
+    nota = "movimiento" if rango > MAX_RANGO_DEG else ""
+    with open(base + "_tomas.csv", "a", newline="", encoding="utf-8") as f:
+        csv.DictWriter(f, TOMAS_CAMPOS).writerow(dict(
+            toma=toma, ang_nom=ang_nom, incl_antes=f"{ang:.4f}", incl_despues=f"{ang:.4f}",
+            t_ini=f"{t_ref + ASENTAMIENTO_S:.1f}", t_fin=f"{time.time():.1f}", n=len(filas), rango_roll=f"{rango:.3f}",
+            calib_fin=",".join(map(str, cal)), nota=nota, h1_antes=f"{h1:.3f}", h2_antes=f"{h2:.3f}",
+            pares_antes=a.alturas, std_ref_antes="" if len(pares) < 2 else f"{sd:.4f}"))
+    rm = stt.mean(rolls)
+    print(f"  Grabada: {len(filas)} lecturas, roll {rm:.2f}° (rango {rango:.2f}°), Calib {','.join(map(str, cal))}"
+          f"\n  roll − referencia = {rm - ang:+.2f}°, RollCorr − referencia = {stt.mean(x[13] for x in filas) - ang:+.2f}°"
+          + ("\n  AVISO: el roll se movió más de 0.5° durante la toma" if nota else ""))
+    print(f"Siguiente: " + (f"toma {k + 2}/12 → {orden[k + 1]}°" if k + 1 < len(orden) else "fin, analizar"))
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument("--sesion", default=None, help="modo toma por toma: 'nueva' o la base imu2_<fecha>")
+    p.add_argument("--alturas", default=None, help="'h1 h2; h1 h2; ...' (mm) para grabar la siguiente toma")
+    p.add_argument("--despues", default=None, help="'h1 h2; ...' medidas al terminar la última toma")
+    p.add_argument("--descartar", type=int, default=None, help="número de toma a descartar")
     p.add_argument("--port", default="COM7")
     p.add_argument("--incl", default="", help="instrumento de referencia (modelo, resolución)")
     p.add_argument("--L", type=float, default=None,
@@ -342,5 +491,7 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.analizar:
         analizar(a.analizar)
+    elif a.sesion:
+        toma_unica(a)
     else:
         registrar(a)
