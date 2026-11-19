@@ -262,16 +262,17 @@ def analizar(base):
                               incl=(float(x["incl_antes"]) + float(x["incl_despues"])) / 2,
                               dincl=float(x["incl_despues"]) - float(x["incl_antes"]),
                               roll=col("roll_ema").mean(), roll_c=col("roll_crudo").mean(),
-                              std=col("roll_crudo").std(ddof=1), pitch=col("pitch_ema").mean(),
+                              std=col("roll_crudo").std(ddof=1), pitch=np.mod(col("pitch_crudo"), 360.0).mean(),
                               corr=col("roll_corr").mean(), n=len(d), cal=x["calib_fin"], nota=x["nota"],
-                              dig=float(x["incl_dig"]) if x.get("incl_dig") else None))
+                              dig=float(x["incl_dig"]) if x.get("incl_dig") and x.get("ref_principal") == "vernier"
+                              else None))   # solo se compara si hubo vernier además del inclinómetro
     I = np.array([t["incl"] for t in tomas]); R = np.array([t["roll"] for t in tomas])
     signo = 1
     if np.corrcoef(I, R)[0, 1] < 0:
         signo = -1; I = -I        # inclinometro con el sentido opuesto al roll
     a, b, ea, eb, res, sres = ols(I, R)
     Rc = np.array([t["roll_c"] for t in tomas]); ac, bc, eac, ebc, resc, _ = ols(I, Rc)
-    P = np.array([t["pitch"] for t in tomas]); P = np.where(P < 0, P + 360, P)
+    P = np.mod(np.array([t["pitch"] for t in tomas]), 360.0)
     ap, bp, eap, _, _, _ = ols(I, P)
     C = np.array([t["corr"] for t in tomas]); errC = C - I
     errS = R - I
@@ -304,13 +305,17 @@ def analizar(base):
           f"**{'PASA' if pasa_res else 'NO PASA'}** (< {CRITERIO_RES_DEG}°).",
           f"- Error sin corregir (roll − referencia): media {errS.mean():+.2f}°, máx. |{np.max(np.abs(errS)):.2f}|°.",
           f"- Error con la corrección de la S9 (`RollCorr` − referencia): media {errC.mean():+.2f}°, "
-          f"máx. |{np.max(np.abs(errC)):.2f}|° (anticipa T-IMU3; esta misma sesión no es independiente).",
+          f"máx. |{np.max(np.abs(errC)):.2f}|° (anticipa T-IMU3; esta misma sesión no es independiente)."
+          + (" **No aplica en esta sesión:** el roll crece con signo opuesto al de la S9 y `RollCorr` "
+             "asume el sentido original." if signo < 0 else ""),
           f"- Pitch frente al ángulo: pendiente {ap:+.4f} ± {eap:.4f} °/°. "
           + ("No cambia de forma significativa: el eje de giro está alineado con el roll del sensor."
              if abs(ap) <= eap else
-             (f"Cambia con el ángulo ({ap * 30:+.2f}° en 30°): hay desalineación entre el eje de giro y el "
-              "eje de roll del sensor, que reduce la ganancia del roll." if abs(ap) > 0.01 else
-              f"Cambio significativo pero pequeño ({ap * 30:+.2f}° en 30°): desalineación despreciable.")),
+             f"Cambia con el ángulo ({ap * 30:+.2f}° en 30°): el eje de giro está desalineado unos "
+             f"{np.degrees(np.arcsin(min(abs(ap), 1))):.1f}° respecto del eje de roll del sensor. Eso reduce la "
+             f"ganancia del roll en un factor cos = {np.cos(np.arcsin(min(abs(ap), 1))):.4f} "
+             f"({(1 - np.cos(np.arcsin(min(abs(ap), 1)))) * 100:.2f} %).")
+          + (" Pitch tomado de `EulerCrudo` (el `Euler` EMA del firmware no reenvuelve el pitch a ±180°)."),
           "\n## Por ángulo nominal\n",
           "| Nominal (°) | n | Referencia media (°) | Roll − ref. medio (°) | Rango entre repeticiones (°) | RollCorr − ref. medio (°) |",
           "|---|---|---|---|---|---|"]
@@ -331,7 +336,8 @@ def analizar(base):
     ax[1].axhspan(-CRITERIO_RES_DEG, CRITERIO_RES_DEG, color="#eee")
     ax[1].axhline(0, color="#999", lw=1)
     ax[1].plot(I, errS, "o", color="#7f8c8d", label="roll − ref. (sin corregir)")
-    ax[1].plot(I, errC, "s", color="#1aa37a", label="RollCorr − ref. (S9)")
+    if signo > 0:   # con el sentido invertido RollCorr (S9) no aplica
+        ax[1].plot(I, errC, "s", color="#1aa37a", label="RollCorr − ref. (S9)")
     ax[1].plot(I, res, "^", color="#2a6fdb", label="residuo del ajuste")
     ax[1].set(xlabel="Referencia (°)", ylabel="Error (°)", title=f"Errores (banda ±{CRITERIO_RES_DEG}°)")
     ax[1].legend(frameon=False, fontsize=9)

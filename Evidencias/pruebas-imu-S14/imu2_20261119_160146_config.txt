@@ -1,0 +1,17 @@
+inicio=2026-11-19T16:01:46
+semilla=20261119
+orden=10,0,30,20,30,10,0,0,10,30,20,20
+inclinometro=vernier (pie de rey), resolucion 0.02 mm
+referencia=vernier, angulo = atan(a / L) + asin((h2 - h1) / sqrt(L^2 + a^2)), L = 98.9 mm, a = 10.0 mm
+L_mm=98.9
+a_mm=10.0
+temperatura_C=
+nota=repite imu2_20261119_153942 (interrumpida por corte del IMU); cero 'z' fijado en el agujero de 0 grados: roll0 = 1.562, pitch0 = 179.625; soporte de arco S9; h1 en la punta de la pestana, h2 en la placa a 98.9 mm del vertice; a = 9.7 mm por verificar (en 0 grados h1 - h2 dio 11.17 mm)
+commit=d2850a3
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
+asentamiento_s=5.0
+grabacion_s=30.0
+modo=toma por toma
+nota_a=a remedido por el usuario: 10 mm (antes 9.7)
+inclinometro_digital=Vogel Germany (modelo y exactitud por anotar); lecturas por toma con --inclinometro, junto al vernier
+montaje=IMU girado 180 grados (alrededor de la vertical) por el usuario despues de fijar el cero y antes de la toma 1: el roll crece con signo opuesto (10 grados -> roll -8.57). El cero 'z' (roll0 = 1.562) se fijo con la orientacion anterior y no vale para EulerAbs/RollCorrAbs; RollCorr (S9) asume el sentido original. El analisis usa Euler absoluto y detecta el signo.

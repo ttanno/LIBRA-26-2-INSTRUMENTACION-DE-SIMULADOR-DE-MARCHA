@@ -1,0 +1,15 @@
+inicio=2026-11-19T15:39:42
+semilla=20261119
+orden=10,0,30,20,30,10,0,0,10,30,20,20
+inclinometro=vernier (pie de rey), resolucion 0.02 mm
+referencia=vernier, angulo = atan(a / L) + asin((h2 - h1) / sqrt(L^2 + a^2)), L = 98.9 mm, a = 9.7 mm
+L_mm=98.9
+a_mm=9.7
+temperatura_C=
+nota=soporte de arco S9; h1 en la punta de la pestana (a = 9.7 mm del vertice), h2 en la placa a L = 98.9 mm del vertice; alturas desde la base del soporte; 2-3 pares por toma dictados por el usuario
+commit=d2850a3
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
+asentamiento_s=5.0
+grabacion_s=30.0
+modo=toma por toma
+estado=INTERRUMPIDA tras la toma 2: el BNO055 se reinicio/desconecto (roll 0.00, pitch 360, Calib 0,0,0,0); tras reiniciar el ESP32 el roll en 0 grados paso de 1.94 a 1.44. Se continua en una sesion nueva con cero fijado ('z', roll0 = 1.56).
