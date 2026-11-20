@@ -18,12 +18,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from imu2 import parsear, ols, CARPETA  # noqa: E402
 
 AGUJEROS = list(range(0, 61, 5))
-SECUENCIA = [("subida", g) for g in AGUJEROS] + [("bajada", g) for g in reversed(AGUJEROS)]
+def secuencia(paso_deg=5):
+    ag = list(range(0, 61, paso_deg))
+    return [("subida", g) for g in ag] + [("bajada", g) for g in reversed(ag)]
+
+
+SECUENCIA = secuencia(5)
 GRABACION_S = 10.0
 ASENTAMIENTO_S = 3.0
 S9_CSV = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "test_wifi_ap_bno055",
                                        "visor_python", "resumen_linealidad_S9.csv"))
-CAMPOS = ["paso", "direccion", "agujero", "incl", "t_ini", "n", "roll", "roll_std", "pitch", "calib", "nota"]
+CAMPOS = ["paso", "direccion", "agujero", "incl", "t_ini", "n", "roll", "roll_std", "pitch", "calib", "nota", "roll_corr"]
 
 
 def leer(base):
@@ -59,13 +64,17 @@ def paso(a):
         base = os.path.join(a.carpeta, "arco_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
         with open(base + "_config.txt", "w", encoding="utf-8") as f:
             f.write(f"inicio={dt.datetime.now().isoformat(timespec='seconds')}\ninclinometro={a.incl}\n"
-                    f"secuencia=subida 0-60, bajada 60-0 (cada 5 deg)\nimu_grabacion_s={GRABACION_S}\n"
+                    f"secuencia=subida 0-60, bajada 60-0 (cada {a.paso_deg} deg)\npaso_deg={a.paso_deg}\n"
+                    f"imu_grabacion_s={GRABACION_S}\n"
                     f"nota={a.nota}\nfirmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)\n")
         escribir(base, [])
-        print(f"Sesión creada: {base}\nPaso 1/{len(SECUENCIA)}: {SECUENCIA[0][0]} → agujero {SECUENCIA[0][1]}°")
+        SEC = secuencia(a.paso_deg)
+        print(f"Sesión creada: {base}\nPaso 1/{len(SEC)}: {SEC[0][0]} → agujero {SEC[0][1]}°")
         return
     base = a.sesion
     filas = leer(base)
+    cfg = dict(l.rstrip("\n").split("=", 1) for l in open(base + "_config.txt", encoding="utf-8") if "=" in l)
+    SECUENCIA = secuencia(int(cfg.get("paso_deg", 5)))
     if a.descartar:
         if filas:
             u = filas.pop()
@@ -84,7 +93,8 @@ def paso(a):
     roll = [x[5] for x in v]
     fila = dict(paso=k + 1, direccion=direc, agujero=g, incl=a.incl_lectura, t_ini=f"{time.time():.1f}",
                 n=len(v), roll=f"{stt.mean(roll):.3f}", roll_std=f"{stt.pstdev(roll):.3f}",
-                pitch=f"{stt.mean(x[9] % 360 for x in v):.3f}", calib=",".join(map(str, v[-1][:4])), nota=a.nota or "")
+                pitch=f"{stt.mean(x[9] % 360 for x in v):.3f}", calib=",".join(map(str, v[-1][:4])), nota=a.nota or "",
+                roll_corr=f"{stt.mean(x[10] for x in v):.3f}")
     filas.append(fila)
     escribir(base, filas)
     print(f"Paso {k + 1}/{len(SECUENCIA)} ({direc} {g}°): inclinómetro {a.incl_lectura}°, roll {stt.mean(roll):.2f}° "
@@ -139,9 +149,18 @@ def analizar(base):
     x_i = np.array([float(f["incl"]) for f in filas]); y_i = np.array([float(f["roll"]) for f in filas])
     sg = -1 if np.corrcoef(x_i, y_i)[0, 1] < 0 else 1
     a3, b3, ea3, eb3, r3, s3 = ols(x_i, sg * y_i)
+    if sg > 0 and all(f.get("roll_corr") for f in filas):
+        rc = np.array([float(f["roll_corr"]) for f in filas])
+        e = rc - x_i
+        a4, b4, ea4, eb4, _, _ = ols(x_i, rc)
+        L_rc = [f"- `RollCorr` (corrección de la S9) frente al inclinómetro: error medio {e.mean():+.2f}°, "
+                f"máx. |{np.max(np.abs(e)):.2f}|°; recta {a4:.4f} (± {ea4:.4f}) · inclinómetro {b4:+.3f} (± {eb4:.3f})°. "
+                f"Criterio T-IMU3: error < 0.5° → **{'PASA' if np.max(np.abs(e)) < 0.5 else 'NO PASA'}**."]
+    else:
+        L_rc = ["- `RollCorr` no se evalúa (sentido del roll invertido respecto de la S9, o columna ausente)."]
     L += ["\n## IMU de hoy frente al inclinómetro, 0–60°\n",
           f"- roll{' (signo invertido: IMU girado 180°)' if sg < 0 else ''} = {a3:.4f} (± {ea3:.4f}) · inclinómetro "
-          f"{b3:+.3f} (± {eb3:.3f})°; std residual {s3:.3f}°, máx. |residuo| {np.max(np.abs(r3)):.3f}° ({len(x_i)} puntos)."]
+          f"{b3:+.3f} (± {eb3:.3f})°; std residual {s3:.3f}°, máx. |residuo| {np.max(np.abs(r3)):.3f}° ({len(x_i)} puntos)."] + L_rc
 
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.6))
     ax[0].axhline(0, color="#999", lw=1)
@@ -172,6 +191,7 @@ if __name__ == "__main__":
     p.add_argument("--incl_lectura", type=float, default=None)
     p.add_argument("--descartar", action="store_true")
     p.add_argument("--nota", default="")
+    p.add_argument("--paso_deg", type=int, default=5, help="separación entre agujeros (5 o 10)")
     p.add_argument("--carpeta", default=CARPETA)
     p.add_argument("--analizar", default=None)
     a = p.parse_args()
