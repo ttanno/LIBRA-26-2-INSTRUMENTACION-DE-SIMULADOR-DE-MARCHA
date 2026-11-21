@@ -1,0 +1,7 @@
+inicio=2026-11-20T11:50:54
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 10 deg)
+paso_deg=10
+imu_grabacion_s=10.0
+nota=T-IMU3 parte A: IMU girado 180 grados como en P-38/P-39 (sesion independiente, 20/11); el BNO055 no respondia al inicio (bus Wire1 sin dispositivos), se reacomodo el cable y se recargo el firmware antes de medir
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)

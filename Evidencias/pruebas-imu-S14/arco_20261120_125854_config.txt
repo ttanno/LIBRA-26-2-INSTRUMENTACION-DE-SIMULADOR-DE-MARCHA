@@ -1,0 +1,7 @@
+inicio=2026-11-20T12:58:54
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 10 deg)
+paso_deg=10
+imu_grabacion_s=10.0
+nota=T-IMU3 parte B: IMU en la orientacion original de la S9 (roll crece en positivo; prueba: 0 -> 6.7 deg en el inclinometro, roll 1.46 -> 8.37). Antes: corto SCL-GND en el cable/placa del BNO055 (3.3 ohm), reparado por el usuario; luego el IMU quedo inclinado 13 deg en pitch y se volvio a asentar plano (pitch -179.2). Firmware recargado.
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
