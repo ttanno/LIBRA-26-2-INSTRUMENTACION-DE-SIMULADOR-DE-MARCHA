@@ -1,0 +1,16 @@
+eje=X
+sensor=1
+ref_tipo=absoluta
+puntos_mm=350 380 410 440 470 500
+reps=3
+semilla=482808
+orden_mm=470 350 500 380 470 410 470 440 440 350 440 380 410 350 410 500 380 500
+resta_mm=60.28
+resta_detalle=32.8+3.3+24.18
+duracion_s=22.0
+descarte_s=2.0
+encendida_min=10.0
+temperatura_C=
+nota=sensor a mano frente a la pared; puntos = lectura de huincha
+# CONFIG baud=115200 tof_periodo_ms=100 tof_budget_us=50000 i2c_wire_hz=100000 modo_distancia=Long
+# FORMATO t_us,modo,dist1_mm,status1,dist2_mm,status2
