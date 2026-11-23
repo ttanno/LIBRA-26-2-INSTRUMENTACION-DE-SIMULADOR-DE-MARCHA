@@ -1,0 +1,8 @@
+inicio=2026-11-23T12:57:59
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 10 deg)
+paso_deg=10
+imu_grabacion_s=10.0
+nota=T-IMU3 parte B repetida (sesion nueva, 23/11): IMU en la orientacion de la S9, plano (pitch ~178-179), Calib 3,3,3,x; reemplaza a la parte B incompleta del 20/11 (arco_20261120_125854, en standby)
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
+estado=CANCELADA por el usuario tras el paso 1 (23/11, ~13:00); al retomar, crear una sesion nueva (el IMU puede reiniciarse o moverse).

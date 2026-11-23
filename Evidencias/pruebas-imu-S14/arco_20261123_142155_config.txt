@@ -1,0 +1,8 @@
+inicio=2026-11-23T14:21:55
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 10 deg)
+paso_deg=10
+imu_grabacion_s=10.0
+nota=T-IMU3 parte B (sesion nueva, 23/11 tarde): IMU en la orientacion de la S9 (pitch 177.9, roll en reposo 1.19), Calib 3,3,3,2; reemplaza a arco_20261120_125854 (standby) y arco_20261123_125759 (cancelada)
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
+estado=INTERRUMPIDA por el usuario tras la subida (7/14 pasos, 23/11); el usuario pidio repetir todo en una sesion nueva. La subida (0-60) queda como dato: cambio del roll / inclinometro 0.974-0.992.

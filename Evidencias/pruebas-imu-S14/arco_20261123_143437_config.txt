@@ -1,0 +1,8 @@
+inicio=2026-11-23T14:34:37
+inclinometro=inclinometro digital Vogel Germany, resolucion 0.1 deg
+secuencia=subida 0-60, bajada 60-0 (cada 10 deg)
+paso_deg=10
+imu_grabacion_s=10.0
+nota=T-IMU3 parte B, repeticion completa pedida por el usuario (23/11); IMU en la orientacion de la S9; la sesion anterior arco_20261123_142155 tiene la subida completa
+firmware=Firmware/test_wifi_ap_bno055 (C-35/C-38)
+estado=INTERRUMPIDA por el usuario tras la subida (7/14 pasos, 23/11); se repite la serie completa en una sesion nueva. La subida queda como dato (proporcion 0.972-1.021, ~0.975 a 40-60 deg).
