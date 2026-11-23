@@ -36,3 +36,40 @@ Genera `_resumen.md` y `_graficas.png`. Los umbrales están al inicio de `tof4.p
 - |Δmedia| < máx(2 mm, 2·s entre tomas);
 - std(ambos)/std(solo) < 1.5;
 - IC 95 % de Welch sobre las medias por toma (n = 3), no sobre las lecturas individuales, porque están autocorrelacionadas.
+
+
+---
+
+# T-ToF1 — Exactitud estática en el simulador (`tof1.py`)
+
+Mismo firmware (`test_tof4.ino`, modo `b`, los dos activos). Se lleva un eje del simulador a varias posiciones (3 repeticiones por punto, orden aleatorio) y en cada toma se anota la referencia; se registran 22 s y se descartan los 2 primeros. ToF1 ↔ eje X, ToF2 ↔ eje Y.
+
+**Antes:** galleta encendida ≥ 4 min (P-37: el ToF1 sube ~1.5 mm en los primeros 2 min). Decide la referencia:
+
+- `--ref relativa`: posición del eje desde un cero fijo (vernier contra un tope, o la posición comandada si no hay otra). Da la ganancia y la lectura en el cero del eje.
+- `--ref absoluta`: distancia cara del chip → objetivo medida con vernier en cada punto. Da además el sesgo absoluto.
+
+```
+cd Firmware/test_tof4
+py tof1.py --eje X --puntos 0,20,40,60,80,100 --ref relativa --encendida-min 5 --nota "vernier desde el tope del carro"
+py tof1.py --eje Y --puntos 0,10,20,30,40,50 --ref relativa --encendida-min 5 --nota "..."
+```
+
+En cada toma el script dice a qué punto llevar el eje y pide la lectura de la referencia (Enter = nominal). Al final de la toma pide otra lectura para comprobar que el eje no se movió (`r` repite la toma). Con `q` se sale, y la sesión se retoma con `--seguir <ruta>/tof1_<fecha>`. Datos en `Evidencias/pruebas-tof-S15/`.
+
+Análisis:
+
+```
+py tof1.py --analizar ../../Evidencias/pruebas-tof-S15/tof1_<fecha>
+```
+
+Recta medido = a·ref + b sobre las medias por toma, tabla por punto (sesgo, repetibilidad, ruido, error tras corregir) y criterio del plan de la S12: error tras la corrección ≤ ±2 mm. También informa cuánto cambia el otro ToF al mover el eje (en P-20 el ToF2 dio +28 % en Y: revisar geometría).
+
+**Con huincha en el simulador (S15):** referencia = lectura de la huincha − (32.8 + 3.4 + 24.18) = lectura − 60.38 mm. Se escribe solo la lectura de la huincha y el script hace la resta (queda guardada la lectura y la referencia):
+
+```
+py tof1.py --eje X --puntos 0,20,40,60,80,100 --ref absoluta --resta-mm 60.38 --resta-detalle "32.8+3.4+24.18" --encendida-min 5
+```
+
+**Si desconectas la galleta a mitad de la sesión:** sal con `q` (o, si el script se cae al perder el puerto, lo ya registrado queda guardado), reconecta y sigue con
+`py tof1.py --seguir ../../Evidencias/pruebas-tof-S15/tof1_<fecha> --encendida-min 0`. El script espera 4 min mostrando las lecturas y anota la espera en `_config.txt` y en `_raw.log`.
