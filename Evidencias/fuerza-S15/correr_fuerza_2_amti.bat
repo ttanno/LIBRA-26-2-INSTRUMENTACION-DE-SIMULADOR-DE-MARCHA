@@ -2,7 +2,7 @@
 REM S15 - Celda vs AMTI en escalones de carga y descarga (hasta ~550 N), 2 repeticiones
 REM Requisitos: ESP32 con test_hx711.ino (ya recalibrado con correr_fuerza_1), visor y monitor serie CERRADOS.
 set PUERTO=COM7
-set S=fuerza_20261123
+set S=fuerza_20261124
 cd /d "%~dp0"
 
 echo.

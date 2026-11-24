@@ -3,9 +3,9 @@ REM S15 - Celda con varillas D11 + anillos: roce (repeticion de P-33), recalibra
 REM Requisitos: ESP32 con test_hx711.ino, visor y monitor serie CERRADOS, galleta encendida >= 5 min.
 REM Cambia aqui el puerto, la fecha de la sesion y las masas medidas en la balanza:
 set PUERTO=COM7
-set S=fuerza_20261123
-REM kg: adaptador + 4 varillas D11 + anillos (pesar hoy; con las D12 era 0.409)
-set MADAP=0.409
+set S=fuerza_20261124
+REM kg: adaptador + 4 varillas D11 (PLA) + anillos = 198 g (balanza, 24/11); con las D12 de acero era 0.409
+set MADAP=0.200
 REM kg: pylon extra (P-32) y pesa (P-28)
 set MPYLON=1.105
 set MPESA=2.246
