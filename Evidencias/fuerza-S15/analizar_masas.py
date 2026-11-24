@@ -55,7 +55,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sesion", required=True)
     ap.add_argument("--nombre", default="m_masas")
-    ap.add_argument("--masa-pylon", type=float, default=1.105, help="kg (P-32: 1105 g)")
+    ap.add_argument("--masa-pylon", type=float, default=1.000, help="kg de la MASA B (se mantiene el nombre del argumento)")
     ap.add_argument("--masa-pesa", type=float, default=2.246, help="kg (P-28: 2246 g)")
     a = ap.parse_args()
     base = os.path.join(AQUI, f"{a.sesion}_{a.nombre}")
@@ -105,8 +105,8 @@ def main():
     hist_ok = all(abs(h) <= TOL_HIST for h in hist) if hist else False
 
     L = [f"# Celda con masas conocidas — {a.sesion}\n",
-         f"Pylon {a.masa_pylon*1000:.0f} g = {FP:.2f} N; pesa {a.masa_pesa*1000:.0f} g = {FW:.2f} N; "
-         f"pylon + pesa {FP+FW:.2f} N. Lectura `force_N` del ESP32 (factor y tara guardados). "
+         f"Masa B {a.masa_pylon*1000:.0f} g = {FP:.2f} N; pesa {a.masa_pesa*1000:.0f} g = {FW:.2f} N; "
+         f"masa B + pesa {FP+FW:.2f} N. Lectura `force_N` del ESP32 (factor y tara guardados). "
          f"Se descartan los primeros {DESCARTE:.0f} s de cada tramo.\n",
          "| Fase | Esperado (N) | Lectura (N) | Std (N) | Error (N) | Error (%) | Neta vs cero previo (N) |",
          "|---|---|---|---|---|---|---|"]
@@ -122,7 +122,7 @@ def main():
           f"- Error relativo por tramo: {err_rel.min():+.2f} a {err_rel.max():+.2f} %",
           f"- Ganancia dentro de ±{TOL_GAN*100:.0f} %: **{'sí' if gan_ok else 'no'}**", "",
           "## Histéresis y cero", "",
-          f"- Pylon bajando − subiendo: " + (", ".join(f"{h:+.3f}" for h in hist) + " N" if hist else "sin datos") +
+          f"- Masa B bajando − subiendo: " + (", ".join(f"{h:+.3f}" for h in hist) + " N" if hist else "sin datos") +
           f" (tolerancia ±{TOL_HIST:.2f} N) → **{'sí' if hist_ok else 'no'}**",
           f"- Cero respecto de ref0 en cada vuelta a vacío: " + ", ".join(f"{d:+.3f}" for d in dz[1:]) +
           f" N (tolerancia ±{TOL_CERO:.2f} N) → **{'sí' if cero_ok else 'no'}**", ""]
@@ -130,7 +130,7 @@ def main():
         L.append("**Veredicto: la celda queda bien calibrada y sin roce con el adaptador nuevo.** Se puede pasar a los escalones contra la AMTI.")
     else:
         L.append("**Veredicto: revisar** — " + "; ".join(t for t, ok in (("ganancia fuera de ±1 %", gan_ok),
-                 ("el cero no vuelve", cero_ok), ("histéresis en el pylon", hist_ok)) if not ok) + ".")
+                 ("el cero no vuelve", cero_ok), ("histéresis en la masa B", hist_ok)) if not ok) + ".")
     txt = "\n".join(L) + "\n"
     with open(os.path.join(AQUI, f"resumen_{a.sesion}_masas.md"), "w", encoding="utf-8") as fo:
         fo.write(txt)
