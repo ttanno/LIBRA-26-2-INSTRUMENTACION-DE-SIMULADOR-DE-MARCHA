@@ -1,0 +1,16 @@
+eje=Y
+sensor=2
+ref_tipo=absoluta
+puntos_mm=570 610 650 690 730 770
+reps=3
+semilla=146115
+orden_mm=690 730 770 570 650 690 730 730 570 690 770 610 650 650 770 610 610 570
+resta_mm=3.3
+resta_detalle=saliente del chip 3.3 (huincha desde la placa del ToF2)
+duracion_s=22.0
+descarte_s=2.0
+encendida_min=5.0
+temperatura_C=
+nota=ToF2; sensor a mano frente a la pared; puntos = lectura de huincha desde la placa del ToF2
+# CONFIG baud=115200 tof_periodo_ms=100 tof_budget_us=50000 i2c_wire_hz=100000 modo_distancia=Long
+# FORMATO t_us,modo,dist1_mm,status1,dist2_mm,status2
