@@ -1,0 +1,1 @@
+n=43 roll=0.06 (min 0.06 max 0.06) pitch=172.94 RollCorr=0.59 Calib=2,3,1,0
