@@ -318,6 +318,7 @@ class Visor:
         self.c_seg = caja([0.29, 0.06, 0.045, 0.04], "s/escalon ", "10")
         self.c_trial = caja([0.29, 0.01, 0.045, 0.04], "Trial AMTI ", "")
         self.c_notas = caja([0.395, 0.06, 0.18, 0.04], "Notas ", "")
+        self.c_mec = caja([0.445, 0.11, 0.07, 0.04], "Mecanismo ", "D11")
 
         def boton(rect, txt, color, cb):
             ax = fig.add_axes(rect)
@@ -419,7 +420,9 @@ class Visor:
         CARPETA.mkdir(exist_ok=True)
         self.inicio_dt = datetime.now()
         self.meta = dict(prueba=prueba, ang=ang, rep=rep, n=n, seg=seg,
-                         trial=self.c_trial.text.strip(), notas=self.c_notas.text.strip())
+                         trial=self.c_trial.text.strip(), notas=self.c_notas.text.strip(),
+                         mec="".join(ch if ch.isalnum() or ch in "-." else "-"
+                                     for ch in self.c_mec.text.strip()) or "sinmec")
         self.ruta_part = CARPETA / f"_en_curso_{self.inicio_dt:%Y%m%d_%H%M%S}.part"
         self.f = open(self.ruta_part, "w", encoding="utf-8")
         self.t_ini = time.time()
@@ -515,9 +518,9 @@ class Visor:
         self.f = None
 
         nombre = (f"{self.inicio_dt:%Y%m%d_%H%M%S}_{m['prueba'].lower()}_{cod_angulo(m['ang'])}_r{m['rep']}"
-                  f"{'_abortado' if abortado else ''}_raw.log")
+                  f"_{m['mec']}{'_abortado' if abortado else ''}_raw.log")
         ruta = CARPETA / nombre
-        cab = (f"{0.0:.3f}\t# PC CABECERA prueba={m['prueba']} angulo={m['ang']:+.0f} rep={m['rep']} "
+        cab = (f"{0.0:.3f}\t# PC CABECERA mecanismo={m['mec']} prueba={m['prueba']} angulo={m['ang']:+.0f} rep={m['rep']} "
                f"trial_amti={m['trial'] or '-'} offset_N={self.offset:.4f} roll_inicial={roll_ini:+.3f} "
                f"n_escalones={m['n']} seg_escalon={m['seg']:g} rapido={self.k:g} "
                f"inicio={self.inicio_dt:%Y-%m-%d %H:%M:%S} notas={m['notas'] or '-'}\n")
@@ -532,10 +535,10 @@ class Visor:
             w = csv.writer(g)
             if nuevo:
                 w.writerow(["hora", "prueba", "angulo", "rep", "roll_inicial", "trial_amti", "archivo",
-                            "fuerza_max_N", "veredicto", "criterios_fallidos", "notas"])
+                            "fuerza_max_N", "veredicto", "criterios_fallidos", "notas", "mecanismo"])
             w.writerow([f"{self.inicio_dt:%H:%M:%S}", m["prueba"], f"{m['ang']:+.0f}", m["rep"],
                         f"{roll_ini:.3f}", m["trial"], nombre, f"{fmax:.1f}", veredicto,
-                        " | ".join(fallos), m["notas"]])
+                        " | ".join(fallos), m["notas"], m["mec"]])
         self.resultado = (veredicto, fallos, nombre)
         print(f"[visor] {veredicto} -> {ruta}" + (f"  fallos: {'; '.join(fallos)}" if fallos else ""))
         print(f"[visor] fila agregada a {reg}")
@@ -706,7 +709,7 @@ class Visor:
             self.t_aviso.set_text("\n".join(fallos) if fallos else "todos los criterios cumplen")
             self.t_aviso.set_color("tab:red" if fallos else "tab:green")
         else:
-            self.t_fase.set_text(f"{prueba} · ang {ang:+.0f}° · r{rep}")
+            self.t_fase.set_text(f"{prueba} · ang {ang:+.0f}° · r{rep} · mec {self.c_mec.text.strip()}")
             self.t_instr.set_text("TARAR sin carga, luego INICIAR")
             self.t_instr.set_color("0.3")
             self.t_sub.set_text(f"Duracion total {dur_total:.0f} s"
