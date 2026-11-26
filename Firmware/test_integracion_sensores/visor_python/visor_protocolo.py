@@ -179,6 +179,14 @@ class SerialSimulado:
             f = 10.0 + self.F + self.rng.normal(0, 0.3)
             raw = int(f / self.ESCALA) + self.TARA
             s = f"H,{self.n},{t_us},{raw},{f:.3f}"
+        elif tipo == "I" and self.ctx.get("falla_imu") and 6.0 <= t < 7.0:
+            # (pruebas) BNO055 reiniciado: todo en cero; al final, aviso del firmware
+            self.cnt["I"] += 1
+            s = f"I,{self.n},{t_us},2100,1,0.00,0.00,0.00,0,0,0,0"
+            if t + 0.1 >= 7.0:
+                with self.lock:
+                    self.pend.append("# BNO055 RECUPERANDO motivo=ceros detalle=5 n=1")
+                    self.pend.append("# BNO055 RECUPERADO tras 1900 ms")
         elif tipo == "I":
             self.cnt["I"] += 1
             roll = float(self.ctx.get("obj", 0.0)) + 0.15 + 0.004 * self.F + self.rng.normal(0, 0.03)
@@ -230,6 +238,10 @@ class Visor:
         self.n_E = 0
         self.huecos_vivo = {"H": 0, "I": 0}
         self.corruptas_vivo = 0
+        self.imu_inval_vivo = 0        # lineas I con ok=0 o todo en cero
+        self.imu_reinicios_vivo = 0    # "# BNO055 RECUPERANDO" del firmware
+        self.t_I_valida = None         # ultima I valida (s desde t0)
+        self.imu_alarma = False
 
         self.offset = 0.0
         self.t_tara = None
@@ -436,7 +448,7 @@ class Visor:
         for a in self.avisos_inicio:
             self.marca(f"# PC AVISO_INICIO {a}")
         self.rec = {"H": [], "I": [], "corruptas": 0, "huecos": {"H": 0, "I": 0}, "E": 0,
-                    "tus": {"H": None, "I": None}}
+                    "tus": {"H": None, "I": None}, "I_total": 0, "I_inval": 0, "imu_reinicios": 0}
         self.fases = self.fases_actuales()
         self.idx = -1
         self.rest = 0.0
@@ -506,6 +518,10 @@ class Visor:
             fallos.append(f"huecos >200 ms: H {rec['huecos']['H']}, I {rec['huecos']['I']}")
         if rec["corruptas"]:
             fallos.append(f"{rec['corruptas']} lineas corruptas")
+        if rec["imu_reinicios"]:
+            fallos.append(f"IMU reiniciado {rec['imu_reinicios']} vez/veces durante la prueba")
+        if rec["I_total"] and rec["I_inval"] / rec["I_total"] > 0.05:
+            fallos.append(f"IMU invalidas {rec['I_inval']}/{rec['I_total']} (> 5 %)")
         if not rec["I"]:
             fallos.append("sin datos de IMU")
         elif sys_malos:
@@ -513,6 +529,7 @@ class Visor:
         if not (abs(roll_ini - m["ang"]) <= TOL_ROLL):
             fallos.append(f"roll inicial {roll_ini:+.2f}° vs obj {m['ang']:+.0f}° (> ±{TOL_ROLL}°)")
         veredicto = "OK" if not fallos else "REPETIR"
+        self.marca(f"# PC IMU total={rec['I_total']} invalidas={rec['I_inval']} reinicios={rec['imu_reinicios']}")
         self.marca(f"# PC FIN veredicto={veredicto} fallos={' | '.join(fallos) or '-'}")
         self.f.close()
         self.f = None
@@ -556,6 +573,12 @@ class Visor:
         if linea.startswith("#"):
             if not linea.startswith("# FORMATO"):
                 print(f"[ESP32] {linea}")
+            if linea.startswith("# BNO055 RECUPERANDO"):
+                self.imu_reinicios_vivo += 1
+                if grabando:
+                    self.rec["imu_reinicios"] += 1
+                self.mensaje = f"IMU REINICIADO por el firmware ({self.imu_reinicios_vivo}): {linea[2:]}"
+                beep("aviso")
             return
         c = linea.split(",")
         tipo = c[0]
@@ -590,7 +613,16 @@ class Visor:
                 if grabando:
                     self.rec["H"].append((ph, t, f))
             elif tipo == "I":
-                if c[4] == "1":
+                if grabando:
+                    self.rec["I_total"] += 1
+                ceros = (float(c[5]) == 0.0 and float(c[6]) == 0.0 and float(c[7]) == 0.0
+                         and c[8:12] == ["0", "0", "0", "0"])
+                if c[4] != "1" or ceros:
+                    self.imu_inval_vivo += 1
+                    if grabando:
+                        self.rec["I_inval"] += 1
+                else:
+                    self.t_I_valida = t
                     roll = float(c[5])
                     self.ult_I = dict(roll=roll, pitch=float(c[6]), sys=int(c[8]), gyr=int(c[9]),
                                       acc=int(c[10]), mag=int(c[11]))
@@ -655,7 +687,19 @@ class Visor:
         if len(vf):
             self.t_F.set_text(f"{vf[-1]:+7.1f} N")
             self.t_F.set_color("0.1" if self.t_tara else "tab:red")
-        if self.ult_I:
+        imu_ok = self.t_I_valida is not None and ahora - self.t_I_valida <= 0.6
+        if self.ult_I and not imu_ok:
+            self.t_R.set_text("SIN IMU")
+            self.t_R.set_color("tab:red")
+            self.t_obj.set_text("reiniciado o\nsin datos")
+            self.t_obj.set_color("tab:red")
+            self.t_sys.set_text("")
+            self.t_cal.set_text("")
+            if not self.imu_alarma:
+                self.imu_alarma = True
+                beep("aviso")
+        elif self.ult_I:
+            self.imu_alarma = False
             r = self.ult_I["roll"]
             d = r - ang
             col = "tab:green" if abs(d) <= TOL_ROLL else "tab:red"
@@ -726,7 +770,7 @@ class Visor:
         s = self.S
         err = f"errESP H {s[4]} I {s[7]}" if s else "errESP ?"
         txt = (f"H {fr('H'):4.1f} Hz | I {fr('I'):4.1f} Hz | huecos>200ms H {self.huecos_vivo['H']} I {self.huecos_vivo['I']} | "
-               f"{err} | E {self.n_E} | corruptas {self.corruptas_vivo} | tara {self.offset:+.2f} N"
+               f"{err} | E {self.n_E} | corruptas {self.corruptas_vivo} | IMU inval {self.imu_inval_vivo} reinic {self.imu_reinicios_vivo} | tara {self.offset:+.2f} N"
                + (f" hace {time.time() - self.t_tara:.0f} s" if self.t_tara else " (SIN TARA)"))
         if self.f is not None:
             txt = f"● GRABANDO {time.time() - self.t_ini:4.0f} s | " + txt
@@ -754,6 +798,7 @@ def main():
     ap.add_argument("--rapido", action="store_true", help="divide los tiempos de fase entre 5 (pruebas)")
     ap.add_argument("--auto", choices=PRUEBAS, help="(pruebas) corre sola esa prueba sin ventana y sale")
     ap.add_argument("--captura", help="(con --auto) guarda una captura PNG a mitad de la prueba")
+    ap.add_argument("--sim-falla-imu", action="store_true", help="(con --simular) BNO055 en cero entre 6 y 7 s")
     ap.add_argument("--carpeta", help="carpeta de salida (default: grabaciones/ junto a este script)")
     args = ap.parse_args()
     global CARPETA
@@ -765,7 +810,7 @@ def main():
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    ctx = {"carga": 0.0, "obj": 0.0}
+    ctx = {"carga": 0.0, "obj": 0.0, "falla_imu": args.sim_falla_imu}
     if args.simular:
         ser = SerialSimulado(ctx)
         print("[visor] MODO SIMULADO (sin ESP32)")

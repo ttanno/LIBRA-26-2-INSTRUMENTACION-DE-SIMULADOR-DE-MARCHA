@@ -54,6 +54,21 @@
  * Roll/pitch/heading del BNO055 salen CRUDOS (sin EMA, sin cero, sin
  * corregirRoll()): esta prueba evalua la adquisicion, no el angulo.
  *
+ * Vigilancia del BNO055 (agregada 2026-11-26): si el BNO055 se reinicia
+ * (corte breve de alimentacion o algo en el bus), vuelve al modo CONFIG y
+ * entrega 0.00 en roll/pitch/heading con la calibracion en 0; antes el
+ * sketch lo seguia marcando ok=1 sin volver a configurarlo. Ahora:
+ *   - cada IMU_VIGILANCIA_MS se lee OPR_MODE (0x3D); si no es NDOF (0x0C)
+ *     -> se reinicializa (E,...,BNO055,modo,<modo>);
+ *   - una muestra con roll=pitch=heading=0 y sys=gyr=acc=mag=0 sale ok=0
+ *     (E,...,BNO055,ceros,<n>); con IMU_CEROS_MAX seguidas se reinicializa;
+ *   - la reinicializacion es la misma del arranque (bno.begin() + descarte
+ *     de 30 lecturas, ~2 s con el loop detenido: tambien faltan H en ese
+ *     tramo). Se anuncia con "# BNO055 RECUPERANDO ..." y "# BNO055
+ *     RECUPERADO/SIGUE_FALLANDO ..."; si falla, se reintenta cada 2 s sin
+ *     emitir lineas I.
+ *   El formato de las lineas H/T/I/S/E no cambia.
+ *
  * Comandos por Serial:
  *   i -> vuelve a imprimir el reporte inicial (con el escaneo I2C guardado
  *        del arranque: no se vuelve a escanear, ver escanearBus())
@@ -103,6 +118,11 @@ const uint32_t IMU_PERIODO_MS     = 100;     // igual que test_wifi_ap_bno055.in
 const uint32_t HX711_SPS_ESPERADO = 10;      // nominal (pin RATE); con oscilador interno sale ~11.5 Hz (P-18)
 const uint32_t TIMEOUT_SIN_DATOS_MS = 500;   // sin dato nuevo en este tiempo -> error
 const uint32_t E_MIN_INTERVALO_MS = 500;     // limita lineas E repetidas (se cuentan todas)
+const uint32_t IMU_VIGILANCIA_MS  = 1000;    // cada cuanto se verifica OPR_MODE del BNO055
+const uint8_t  IMU_CEROS_MAX      = 5;       // muestras seguidas en cero -> reinicializar
+const uint32_t IMU_REINTENTO_MS   = 2000;    // si la reinicializacion falla, reintentar cada 2 s
+const uint8_t  BNO_REG_OPR_MODE   = 0x3D;
+const uint8_t  BNO_MODO_NDOF      = 0x0C;
 
 // ---------------------------------------------------------------------
 // Objetos de los sensores
@@ -134,6 +154,10 @@ bool     hSinDatos = false, t1SinDatos = false, t2SinDatos = false;
 uint32_t ultimoE_ms[4] = {0, 0, 0, 0};  // 0=HX711 1=ToF1 2=ToF2 3=BNO055
 
 uint32_t proximoImu_ms = 0, proximoTofPoll_ms = 0, proximoS_ms = 0;
+uint32_t proximaVigilanciaImu_ms = 0, proximoReintentoImu_ms = 0;
+uint8_t  cerosSeguidosImu = 0;
+bool     imuCaido = false;
+uint32_t reiniciosImu = 0;
 
 char buf[160];
 
@@ -263,11 +287,13 @@ void escanearBuses() {
 void reporteInicial() {
   Serial.println("# === T-INT2 Adquisicion simultanea (celda + 2x ToF + BNO055) ===");
   Serial.printf("# CONFIG baud=%lu tof_periodo_ms=%lu tof_budget_us=%lu imu_periodo_ms=%lu "
-                "hx711_sps_esperado=%lu i2c_wire_hz=%lu i2c_wire1_hz=%lu\n",
+                "hx711_sps_esperado=%lu i2c_wire_hz=%lu i2c_wire1_hz=%lu imu_vigilancia_ms=%lu "
+                "imu_ceros_max=%u reinicios_imu=%lu\n",
                 (unsigned long)SERIAL_BAUD, (unsigned long)TOF_PERIODO_MS,
                 (unsigned long)TOF_BUDGET_US, (unsigned long)IMU_PERIODO_MS,
                 (unsigned long)HX711_SPS_ESPERADO, (unsigned long)I2C_WIRE_HZ,
-                (unsigned long)I2C_WIRE1_HZ);
+                (unsigned long)I2C_WIRE1_HZ, (unsigned long)IMU_VIGILANCIA_MS,
+                (unsigned)IMU_CEROS_MAX, (unsigned long)reiniciosImu);
 
   Serial.println(lineaScanWire);   // escaneo hecho en setup(), ver escanearBus()
   Serial.println(lineaScanWire1);
@@ -404,14 +430,60 @@ bool leerEulerVerificado(BNO::sEulAnalog_t& eul) {
   return okH && okR && okP;
 }
 
+bool leerByteBNO(uint8_t reg, uint8_t& v) {
+  Wire1.beginTransmission(DIRECCION_BNO055);
+  Wire1.write(reg);
+  if (Wire1.endTransmission() != 0) return false;
+  if (Wire1.requestFrom(DIRECCION_BNO055, (uint8_t)1) != 1) {
+    while (Wire1.available()) Wire1.read();
+    return false;
+  }
+  v = Wire1.read();
+  return true;
+}
+
+// Reinicializa el BNO055 igual que en el arranque (ver comentario al inicio).
+void recuperarIMU(const char* motivo, int detalle) {
+  reiniciosImu++;
+  emitirError(3, motivo, detalle);
+  Serial.printf("# BNO055 RECUPERANDO motivo=%s detalle=%d n=%lu\n",
+                motivo, detalle, (unsigned long)reiniciosImu);
+  uint32_t t0 = millis();
+  inicializarIMU();                 // deja imuPresente = resultado de begin()
+  bool ok = imuPresente;
+  imuPresente = true;               // sigue "presente": si fallo se reintenta
+  imuCaido = !ok;
+  cerosSeguidosImu = 0;
+  uint32_t ahora = millis();
+  Serial.printf("# BNO055 %s tras %lu ms\n", ok ? "RECUPERADO" : "SIGUE_FALLANDO",
+                (unsigned long)(ahora - t0));
+  proximoReintentoImu_ms = ahora + IMU_REINTENTO_MS;
+  proximoImu_ms = ahora;
+  proximaVigilanciaImu_ms = ahora + IMU_VIGILANCIA_MS;
+}
+
 void leerIMU() {
   if (!imuPresente) return;
   uint32_t ahora = millis();
+  if (imuCaido) {
+    if ((int32_t)(ahora - proximoReintentoImu_ms) >= 0) recuperarIMU("reintento", 0);
+    return;
+  }
   if ((int32_t)(ahora - proximoImu_ms) < 0) return;
   // Base de tiempo fija (no acumula deriva); si se atraso mas de un
   // periodo, se resincroniza en vez de leer varias veces seguidas.
   proximoImu_ms += IMU_PERIODO_MS;
   if ((int32_t)(ahora - proximoImu_ms) > 0) proximoImu_ms = ahora + IMU_PERIODO_MS;
+
+  // Vigilancia: el BNO055 debe seguir en NDOF (si se reinicio, esta en CONFIG)
+  if ((int32_t)(ahora - proximaVigilanciaImu_ms) >= 0) {
+    proximaVigilanciaImu_ms = ahora + IMU_VIGILANCIA_MS;
+    uint8_t modo = 0;
+    if (leerByteBNO(BNO_REG_OPR_MODE, modo) && (modo & 0x0F) != BNO_MODO_NDOF) {
+      recuperarIMU("modo", modo & 0x0F);
+      return;
+    }
+  }
 
   uint32_t t0 = micros();
   BNO::sRegCalibState_t calib = bno.getCalStatus();
@@ -420,8 +492,18 @@ void leerIMU() {
   ok = leerEulerVerificado(eul) && ok;
   uint32_t dur = micros() - t0;
 
+  // BNO055 reiniciado: todo exactamente en 0 (angulos y calibracion)
+  bool ceros = ok && eul.roll == 0.0f && eul.pitch == 0.0f && eul.head == 0.0f &&
+               calib.SYS == 0 && calib.GYR == 0 && calib.ACC == 0 && calib.MAG == 0;
+  if (ceros) cerosSeguidosImu++;
+  else cerosSeguidosImu = 0;
+
   cntI++;
-  if (!ok) {
+  if (ceros) {
+    ok = false;
+    errI++;
+    emitirError(3, "ceros", cerosSeguidosImu);
+  } else if (!ok) {
     errI++;
     emitirError(3, "lectura", (int)bno.lastOperateStatus);
   }
@@ -430,6 +512,7 @@ void leerIMU() {
                      ok ? 1 : 0, eul.roll, eul.pitch, eul.head,
                      calib.SYS, calib.GYR, calib.ACC, calib.MAG);
   emitir(len);
+  if (cerosSeguidosImu >= IMU_CEROS_MAX) recuperarIMU("ceros", cerosSeguidosImu);
 }
 
 void emitirEstado() {
@@ -486,6 +569,7 @@ void setup() {
   uint32_t ahora = millis();
   ultimoH_ms = ultimoT1_ms = ultimoT2_ms = ahora;
   proximoImu_ms = ahora;
+  proximaVigilanciaImu_ms = ahora + IMU_VIGILANCIA_MS;
   proximoTofPoll_ms = ahora;
   proximoS_ms = ahora + 1000;
 }
