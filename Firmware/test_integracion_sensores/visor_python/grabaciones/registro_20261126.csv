@@ -1,0 +1,2 @@
+﻿hora,prueba,angulo,rep,roll_inicial,trial_amti,archivo,fuerza_max_N,veredicto,criterios_fallidos,notas,mecanismo
+15:31:24,Ruido,+0,1,nan,,20261126_153124_ruido_p00_r1_D11_raw.log,nan,REPETIR,vacio final +nan N (> ±2 N) | sin datos de IMU | roll inicial +nan° vs obj +0° (> ±0.5°),Suelta,D11

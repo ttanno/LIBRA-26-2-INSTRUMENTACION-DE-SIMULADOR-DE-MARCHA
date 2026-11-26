@@ -1,0 +1,8 @@
+0.000	# PC CABECERA mecanismo=D11 prueba=Ruido angulo=+0 rep=1 trial_amti=- offset_N=4.7567 roll_inicial=+nan n_escalones=9 seg_escalon=10 rapido=1 inicio=2026-11-26 15:31:24 notas=Suelta
+0.000	# PC INICIO_REGISTRO
+0.000	# PC TARA offset_N=4.7567 (tomada 265 s antes de iniciar)
+0.000	# PC AVISO_INICIO BNO sys = 0 (no es 3)
+0.000	# PC AVISO_INICIO roll ?° fuera de +0 ± 0.5°
+0.000	# PC AVISO_INICIO no se taro en los ultimos 2 min
+0.000	# PC FASE vacio SIN CARGA, no toques
+30.051	# PC FIN veredicto=REPETIR fallos=vacio final +nan N (> ±2 N) | sin datos de IMU | roll inicial +nan° vs obj +0° (> ±0.5°)
