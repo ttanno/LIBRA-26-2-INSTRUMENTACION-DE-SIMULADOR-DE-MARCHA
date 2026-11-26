@@ -66,7 +66,8 @@
  *     de 30 lecturas, ~2 s con el loop detenido: tambien faltan H en ese
  *     tramo). Se anuncia con "# BNO055 RECUPERANDO ..." y "# BNO055
  *     RECUPERADO/SIGUE_FALLANDO ..."; si falla, se reintenta cada 2 s sin
- *     emitir lineas I.
+ *     emitir lineas I. Si no inicia en el arranque (BNO055=FALLA en INIT),
+ *     tambien se reintenta cada 2 s.
  *   El formato de las lineas H/T/I/S/E no cambia.
  *
  * Comandos por Serial:
@@ -300,7 +301,7 @@ void reporteInicial() {
 
   Serial.printf("# INIT HX711=%s ToF1=%s ToF2=%s BNO055=%s\n",
                 hxPresente ? "OK" : "FALLA", tof1Presente ? "OK" : "FALLA",
-                tof2Presente ? "OK" : "FALLA", imuPresente ? "OK" : "FALLA");
+                tof2Presente ? "OK" : "FALLA", (imuPresente && !imuCaido) ? "OK" : "FALLA");
   Serial.printf("# CAL HX711 tara=%d calibrado=%d escala_N_por_cuenta=%.8f\n",
                 taraSet ? 1 : 0, calibrado ? 1 : 0, escalaNporCount);
   Serial.println("# FORMATO H,n,t_us,raw,force_N");
@@ -565,6 +566,13 @@ void setup() {
   inicializarIMU();
 
   reporteInicial();
+  // Si el BNO055 no inicio en el arranque, no se da por ausente: se reintenta
+  // cada IMU_REINTENTO_MS (agregado 2026-11-26, a veces no inicia a la primera).
+  if (!imuPresente) {
+    imuPresente = true;
+    imuCaido = true;
+    proximoReintentoImu_ms = millis() + IMU_REINTENTO_MS;
+  }
 
   uint32_t ahora = millis();
   ultimoH_ms = ultimoT1_ms = ultimoT2_ms = ahora;
