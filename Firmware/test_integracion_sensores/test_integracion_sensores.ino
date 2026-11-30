@@ -70,6 +70,9 @@
  *     tambien se reintenta cada 2 s.
  *   El formato de las lineas H/T/I/S/E no cambia.
  *
+ * Copia por UART hacia la Raspberry Pi 5 (agregada 2026-11-30): cada linea
+ * H/T/I/S/E sale tambien por Serial2 (TX=GPIO19, RX=GPIO18, 115200 8N1).
+ *
  * Comandos por Serial:
  *   i -> vuelve a imprimir el reporte inicial (con el escaneo I2C guardado
  *        del arranque: no se vuelve a escanear, ver escanearBus())
@@ -175,6 +178,9 @@ void emitir(int len) {
   if (Serial.availableForWrite() < len + 1) serialBloq++;
   Serial.write((const uint8_t*)buf, len);
   Serial.write('\n');
+  // Copia de la misma linea hacia la Raspberry Pi 5 (UART4), ver setup()
+  Serial2.write((const uint8_t*)buf, len);
+  Serial2.write('\n');
 }
 
 const char* NOMBRE_SENSOR[4] = {"HX711", "ToF1", "ToF2", "BNO055"};
@@ -551,6 +557,11 @@ void setup() {
   Serial.begin(SERIAL_BAUD);
   while (!Serial) delay(10);
   Serial.setTimeout(20);         // readStringUntil no debe frenar el loop
+  // UART hacia la Raspberry Pi 5 (agregado 2026-11-30): RX=GPIO18, TX=GPIO19,
+  // 115200 8N1 -> GPIO13/GPIO12 de la Pi (uart4-pi5). Recibe las mismas lineas
+  // H/T/I/S/E que el USB (las '#' solo van por USB). No se lee nada de la Pi.
+  Serial2.setTxBufferSize(1024); // debe ir antes de begin()
+  Serial2.begin(115200, SERIAL_8N1, 18, 19);
 
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
   Wire.setClock(I2C_WIRE_HZ);
