@@ -16,7 +16,7 @@
  *                    direccion reasignada a 0x30
  *   ToF2 (U2)        Wire  SDA=21 SCL=22, SHUT=GPIO26  "VL53L1X" (Pololu)
  *                    direccion de fabrica 0x29
- *   BNO055           Wire1 SDA=17 SCL=16, dir. 0x28    "DFRobot_BNO055"
+ *   BNO055           Wire1 SDA=17 SCL=16, dir. 0x29   "DFRobot_BNO055"
  *
  * DIFERENCIA CON LOS SKETCHES DE PRUEBA INDIVIDUALES: en test_hx711.ino y
  * test_tof.ino las lecturas son BLOQUEANTES (wait_ready_timeout(), read()
@@ -110,7 +110,9 @@ const uint32_t I2C_WIRE_HZ        = 100000;  // igual que test_tof.ino (default)
 const uint32_t I2C_WIRE1_HZ       = 100000;  // igual que test_wifi_ap_bno055.ino (default)
 const uint8_t  DIRECCION_TOF1     = 0x30;
 const uint8_t  DIRECCION_TOF2     = 0x29;
-const uint8_t  DIRECCION_BNO055   = 0x28;
+// 0x29 desde 2026-12-02: el BNO055 original se dano y el de reemplazo tiene
+// ADR en alto (0x29). Con ADR a GND seria 0x28.
+const uint8_t  DIRECCION_BNO055   = 0x29;
 const uint32_t TOF_BUDGET_US      = 50000;   // igual que test_tof.ino
 // 100 ms -> 10 Hz por sensor (decision 2026-11-10). Con 50 ms (igual que
 // test_tof.ino) el periodo coincidia con el budget de 50 ms y el VL53L1X
