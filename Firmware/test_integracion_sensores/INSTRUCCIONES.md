@@ -11,7 +11,7 @@ Es el mismo de la galleta 70×90 y de la PCB final (`../PCB_placa_superior_PINOU
 | HX711 (celda) | DT = GPIO32, SCK = GPIO33 | — |
 | ToF1 (U3) | `Wire` SDA 21 / SCL 22, SHUT = GPIO25 | 0x30 (reasignada) |
 | ToF2 (U2) | `Wire` SDA 21 / SCL 22, SHUT = GPIO26 | 0x29 |
-| BNO055 | `Wire1` SDA 17 / SCL 16 | 0x28 |
+| BNO055 | `Wire1` SDA 17 / SCL 16 | 0x29 (desde 2026-12-02: BNO055 de reemplazo con ADR en alto; el original, en 0x28, se dañó) |
 
 ## 2. Qué cambia respecto a los sketches individuales
 
@@ -24,6 +24,17 @@ En `test_hx711.ino` y `test_tof.ino` la lectura espera a que el sensor tenga el 
 Cada muestra lleva la marca de tiempo del ESP32 (`micros()`) y un contador global de líneas. Con eso el análisis separa dos casos: una muestra que el sensor no entregó (hueco en el tiempo) y una línea que se perdió en el Serial (salto del contador).
 
 Esta prueba no usa WiFi y el roll sale crudo, sin EMA, cero ni `corregirRoll()`: se evalúa la adquisición, no el ángulo.
+
+### Recuperación automática de los buses I2C (2026-12-03)
+
+En un log del 2026-12-03 fallaron a la vez `Wire` (ToF) y `Wire1` (BNO055), y los ToF no volvieron hasta reiniciar el ESP32. Si ToF1 se resetea por un corte breve, vuelve a 0x29 y choca con ToF2. `test_diag_i2c.ino` mostró en reposo los pull-ups y los tres dispositivos bien, así que la falla es intermitente. Desde entonces el sketch:
+
+- Usa un timeout de 20 ms en `Wire` y `Wire1`, para que un bus colgado no frene el loop.
+- **ToF:** si un ToF acumula 10 errores I2C seguidos o pasa 1 s sin dato, libera el bus (9 pulsos en SCL + STOP, solo si SDA está en bajo) y repite la inicialización (XSHUT + `setAddress`, ToF1 otra vez a 0x30). Reinicia los dos ToF. Lo anuncia con `# ToF RECUPERANDO ...` y `# ToF RECUPERADO/SIGUE_FALLANDO ...`, más una línea `E`. Si falla, o si un ToF no inició en el arranque, lo reintenta cada 3 s.
+- **ToF:** después de un error I2C, ese sensor no se vuelve a preguntar antes de 100 ms. Así `errT1`/`errT2` suben como máximo ~10/s con el bus caído; antes subían ~200/s.
+- **BNO055:** la recuperación también libera `Wire1`, y ya no detiene el loop 600 ms descartando lecturas. Durante 600 ms no emite líneas `I`, y el resto de los sensores sigue leyendo.
+
+El formato de las líneas H/T/I/S/E no cambia. La línea `# CONFIG` agrega `i2c_timeout_ms`, `tof_errores_max`, `tof_sin_datos_recup_ms` y `reinicios_tof`.
 
 ## 3. Software
 
